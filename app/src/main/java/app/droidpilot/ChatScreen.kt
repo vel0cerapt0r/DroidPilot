@@ -52,21 +52,54 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         if (uris.isNotEmpty()) {
             scope.launch {
                 uris.forEach { uri ->
-                    runCatching { withContext(Dispatchers.IO) { ChatAttachmentReader.readAll(context, uri) } }
-                        .onSuccess { attachments ->
-                            val available = (10 - pendingAttachments.size).coerceAtLeast(0)
-                            var remainingBytes = (MAX_PENDING_ATTACHMENT_BYTES - pendingAttachments.sumOf { it.payloadSizeBytes() }).coerceAtLeast(0L)
-                            val accepted = attachments.filter { attachment ->
-                                val size = attachment.payloadSizeBytes()
-                                if (size <= remainingBytes) {
-                                    remainingBytes -= size
-                                    true
-                                } else false
-                            }.take(available)
-                            pendingAttachments.addAll(accepted)
-                            if (accepted.size < attachments.size) status = "Ограничение вложений: не более 10 элементов и 24 МБ суммарно"
+                    val attachments = runCatching {
+                        withContext(Dispatchers.IO) { ChatAttachmentReader.readAll(context, uri) }
+                    }.getOrElse {
+                        status = it.message ?: "Не удалось добавить файл"
+                        emptyList()
+                    }
+                    if (attachments.isNotEmpty()) {
+                        val prepared = try {
+                            withContext(Dispatchers.IO) {
+                                attachments.map { attachment ->
+                                    if (attachment.mimeType.startsWith("audio/") && attachment.dataBase64 != null) {
+                                        val provider = store.defaultProvider()
+                                            ?: error("Для транскрибации сначала выберите провайдера")
+                                        require(provider.apiFormat == ProviderApiFormat.OPENAI) {
+                                            "Транскрибация доступна для OpenAI-compatible провайдера"
+                                        }
+                                        val transcriptionModel = provider.transcriptionModelId
+                                            ?: error("В настройках провайдера укажите модель транскрибации, например whisper-1")
+                                        val key = store.readApiKey(provider.id)
+                                            ?: error("Не найден API-ключ провайдера")
+                                        val audioBytes = android.util.Base64.decode(attachment.dataBase64, android.util.Base64.DEFAULT)
+                                        val transcript = AudioTranscriptionClient.transcribe(
+                                            provider.baseUrl, key, transcriptionModel,
+                                            attachment.fileName, attachment.mimeType, audioBytes
+                                        )
+                                        attachment.copy(
+                                            dataBase64 = null,
+                                            extractedText = "Транскрипция аудио (\${attachment.fileName}):\n\$transcript"
+                                        )
+                                    } else attachment
+                                }
+                            }
+                        } catch (error: Exception) {
+                            status = error.message ?: "Не удалось обработать аудио"
+                            emptyList()
                         }
-                        .onFailure { status = it.message ?: "Не удалось добавить файл" }
+                        val available = (10 - pendingAttachments.size).coerceAtLeast(0)
+                        var remainingBytes = (MAX_PENDING_ATTACHMENT_BYTES - pendingAttachments.sumOf { it.payloadSizeBytes() }).coerceAtLeast(0L)
+                        val accepted = prepared.filter { attachment ->
+                            val size = attachment.payloadSizeBytes()
+                            if (size <= remainingBytes) {
+                                remainingBytes -= size
+                                true
+                            } else false
+                        }.take(available)
+                        pendingAttachments.addAll(accepted)
+                        if (accepted.size < prepared.size) status = "Ограничение вложений: не более 10 элементов и 24 МБ суммарно"
+                    }
                 }
             }
         }
