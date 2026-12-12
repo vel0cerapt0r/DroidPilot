@@ -25,7 +25,7 @@ class AudioTranscriptionClientTest {
     fun stripsHeaderInjectionFromUploadedFilename() {
         val body = AudioTranscriptionClient.buildMultipartBody(
             modelId = "whisper-1",
-            fileName = "voice\\r\\nX-Evil: yes.mp3",
+            fileName = "voice\r\nX-Evil: yes.mp3",
             mimeType = "audio/mpeg",
             fileBytes = byteArrayOf(1),
             boundary = "safe-boundary"
