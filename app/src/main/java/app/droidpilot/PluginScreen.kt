@@ -158,6 +158,7 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                                         PluginPermission.CALENDAR_WRITE -> "изменение календаря"
                                         PluginPermission.CONTACTS_READ -> "чтение контактов"
                                         PluginPermission.CONTACTS_WRITE -> "изменение контактов"
+                                        PluginPermission.CODE_EXECUTION -> "выполнение кода"
                                     }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
