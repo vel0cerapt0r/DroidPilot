@@ -51,6 +51,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
+    var transcriptionModelId by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
     var apiFormat by remember { mutableStateOf(ProviderApiFormat.OPENAI) }
     var formatMenuExpanded by remember { mutableStateOf(false) }
@@ -113,6 +114,13 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         OutlinedTextField(
+            value = transcriptionModelId, onValueChange = { transcriptionModelId = it },
+            label = { Text("Модель транскрибации (необязательно)") },
+            placeholder = { Text("Например, whisper-1") },
+            supportingText = { Text("OpenAI-compatible /audio/transcriptions. Оставьте пустым, если аудио не нужно распознавать.") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API-ключ") },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -122,7 +130,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
 
         Button(
             onClick = {
-                val config = ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat)
+                val config = ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = transcriptionModelId.trim().takeIf { it.isNotBlank() })
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
@@ -143,6 +151,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             }
                             name = ""
                             modelId = ""
+                            transcriptionModelId = ""
                             apiKey = ""
                             validationMessage = null
                             status = "Провайдер сохранён"
@@ -176,6 +185,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             Column(Modifier.weight(1f)) {
                                 Text(provider.name, style = MaterialTheme.typography.titleSmall)
                                 Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
+                                provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
                                 Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
                                 Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
                             }
