@@ -7,7 +7,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - Experimental Python code runner packaged with Chaquopy. Code is sent over Binder to a dedicated Android service declared with `android:isolatedProcess=true`; the UI applies source-size, output-size and execution-time limits.
 - OpenAI-compatible chat connection using the selected provider, including model function/tool calling routed through the embedded MCP runtime.
 - Embedded MCP JSON-RPC implementation (`initialize`, `ping`, `tools/list`, `tools/call`) runs inside DroidPilot; no external MCP server, tunnel or separate client is required for built-in phone tools.
-- Built-in phone MCP tools: status, open Android Accessibility settings, tap, swipe, type text and Back action. Phone actions are individually permission-gated in a dedicated settings screen.
+- Built-in phone MCP tools: status, read visible screen text, open Android Accessibility settings, tap, swipe, type text and Back action. Phone actions are individually permission-gated in a dedicated settings screen.
 - Add and remove OpenAI-compatible API providers; provider metadata is stored in private app preferences and API keys are encrypted with Android Keystore (AES/GCM).
 - Connection check sends the key in an Authorization header to the provider's /models endpoint.
 - Plugin registry for installed extension manifests, with enable/disable and removal.
