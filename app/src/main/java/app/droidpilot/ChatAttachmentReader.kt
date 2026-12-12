@@ -12,6 +12,8 @@ import android.util.Base64
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.rendering.PDFRenderer
+import com.tom_roush.pdfbox.rendering.ImageType
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.io.ByteArrayOutputStream
@@ -24,7 +26,9 @@ object ChatAttachmentReader {
     private const val MAX_ARCHIVE_ENTRY_BYTES = 512 * 1024
     private const val MAX_ARCHIVE_ENTRIES = 100
 
-    fun read(context: Context, uri: Uri): ChatAttachment {
+    fun read(context: Context, uri: Uri): ChatAttachment = readAll(context, uri).first()
+
+    fun readAll(context: Context, uri: Uri): List<ChatAttachment> {
         val resolver = context.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "attachment"
@@ -48,16 +52,15 @@ object ChatAttachmentReader {
         return when {
             mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp") -> {
                 val normalized = normalizeImage(bytes, mime)
-                ChatAttachment(name, normalized.first, dataBase64 = Base64.encodeToString(normalized.second, Base64.NO_WRAP))
+                listOf(ChatAttachment(name, normalized.first, dataBase64 = Base64.encodeToString(normalized.second, Base64.NO_WRAP)))
             }
-            mime == "application/pdf" || extension == "pdf" ->
-                ChatAttachment(name, "application/pdf", extractedText = extractPdf(context, bytes))
+            mime == "application/pdf" || extension == "pdf" -> extractPdfAttachments(context, bytes, name)
             extension in setOf("docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "zip") ->
-                ChatAttachment(name, mime, extractedText = extractZipText(bytes, extension))
+                listOf(ChatAttachment(name, mime, extractedText = extractZipText(bytes, extension)))
             extension == "rtf" ->
-                ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes.toString(Charsets.UTF_8)))
+                listOf(ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes.toString(Charsets.UTF_8))))
             mime.startsWith("text/") || extension in TEXT_EXTENSIONS ->
-                ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS))
+                listOf(ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS))
             else -> error("Формат $name не поддерживается. Поддерживаются JPEG/PNG/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, ZIP с текстовыми файлами, RTF, TXT, CSV, JSON, XML, HTML, YAML и SQL.")
         }
     }
@@ -88,12 +91,35 @@ object ChatAttachmentReader {
         return outputMime to output.toByteArray()
     }
 
-    private fun extractPdf(context: Context, bytes: ByteArray): String {
+    private fun extractPdfAttachments(context: Context, bytes: ByteArray, fileName: String): List<ChatAttachment> {
         PDFBoxResourceLoader.init(context)
         PDDocument.load(ByteArrayInputStream(bytes)).use { document ->
             require(document.numberOfPages <= 200) { "PDF содержит более 200 страниц. Разделите документ на части." }
-            return PDFTextStripper().getText(document).take(MAX_TEXT_CHARS)
-                .ifBlank { "В PDF не найден текст. Вероятно, это скан: для него потребуется OCR." }
+            val text = PDFTextStripper().getText(document).take(MAX_TEXT_CHARS)
+            if (text.isNotBlank()) {
+                return listOf(ChatAttachment(fileName, "application/pdf", extractedText = text))
+            }
+            val pageCount = minOf(document.numberOfPages, 5)
+            val attachments = mutableListOf(
+                ChatAttachment(
+                    "$fileName — скан",
+                    "text/plain",
+                    extractedText = "В PDF нет текстового слоя. Первые $pageCount страниц приложены как изображения. Для чтения скана нужна модель с поддержкой изображений (Vision)."
+                )
+            )
+            val renderer = PDFRenderer(document)
+            for (page in 0 until pageCount) {
+                val bitmap = renderer.renderImage(page, 1.25f, ImageType.RGB)
+                val output = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                bitmap.recycle()
+                attachments += ChatAttachment(
+                    "$fileName — страница ${page + 1}",
+                    "image/jpeg",
+                    dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                )
+            }
+            return attachments
         }
     }
 
