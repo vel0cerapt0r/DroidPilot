@@ -11,7 +11,7 @@ class McpProtocolTest {
     @Test
     fun initializeReturnsMcpProtocolAndToolCapability() {
         val response = McpProtocol().handle("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""")
-        val root = JsonParser.parseString(response).asJsonObject
+        val root = JsonParser.parseString(response!!).asJsonObject
         assertEquals("2.0", root.get("jsonrpc").asString)
         assertEquals("2024-11-05", root.getAsJsonObject("result").get("protocolVersion").asString)
         assertTrue(root.getAsJsonObject("result").getAsJsonObject("capabilities").has("tools"))
