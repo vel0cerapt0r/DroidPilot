@@ -25,11 +25,12 @@ object AudioTranscriptionClient {
         val body = buildMultipartBody(modelId, fileName, mimeType, fileBytes, boundary)
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL(baseUrl.trimEnd('/') + "/audio/transcriptions").openConnection() as HttpURLConnection).apply {
+            connection = (URL(transcriptionEndpoint(baseUrl)).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
                 readTimeout = 120_000
                 doOutput = true
+                setFixedLengthStreamingMode(body.size)
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 setRequestProperty("Accept", "application/json")
@@ -51,6 +52,9 @@ object AudioTranscriptionClient {
         }
     }
 
+    internal fun transcriptionEndpoint(baseUrl: String): String =
+        baseUrl.trimEnd('/') + "/audio/transcriptions"
+
     internal fun buildMultipartBody(
         modelId: String,
         fileName: String,
@@ -61,9 +65,16 @@ object AudioTranscriptionClient {
         val output = ByteArrayOutputStream()
         fun writeText(value: String) = output.write(value.toByteArray(Charsets.UTF_8))
         writeText("--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n$modelId\r\n")
-        val safeName = fileName.replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+        val safeName = fileName.filterNot { it.isISOControl() || it == '"' || it == '\\' }
+        val safeMimeType = mimeType.takeIf {
+            it.matches(Regex("[A-Za-z0-9!#        val safeName = fileName.replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
         writeText("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
-        writeText("Content-Type: $mimeType\r\n\r\n")
+        writeText("Content-Type: $mimeType\r\n\r\n")^_.+-]+/[A-Za-z0-9!#        val safeName = fileName.replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+        writeText("Content-Type: $mimeType\r\n\r\n")^_.+-]+"))
+        } ?: "application/octet-stream"
+        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+        writeText("Content-Type: $safeMimeType\r\n\r\n")
         output.write(fileBytes)
         writeText("\r\n--$boundary--\r\n")
         return output.toByteArray()
