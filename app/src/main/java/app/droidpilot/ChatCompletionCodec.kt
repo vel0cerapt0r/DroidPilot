@@ -30,7 +30,12 @@ data class ChatAttachment(
     val mimeType: String,
     val dataBase64: String? = null,
     val extractedText: String? = null
-)
+) {
+    fun payloadSizeBytes(): Long =
+        dataBase64?.let { it.length.toLong() * 3L / 4L }
+            ?: extractedText?.length?.toLong()?.times(2L)
+            ?: 0L
+}
 
 object ChatCompletionCodec {
     fun requestJson(
