@@ -1,0 +1,31 @@
+package app.droidpilot
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WebSearchClientTest {
+    @Test
+    fun parsesSearchResultsWithTitleUrlAndSnippet() {
+        val html = """
+            <div class="result">
+              <a class="result__a" href="https://example.com/article">Fresh result</a>
+              <a class="result__snippet">A current fact from the page.</a>
+            </div>
+        """.trimIndent()
+        val results = WebSearchClient.parseResults(html)
+        assertEquals(1, results.size)
+        assertEquals("Fresh result", results[0].title)
+        assertEquals("https://example.com/article", results[0].url)
+        assertEquals("A current fact from the page.", results[0].snippet)
+    }
+
+    @Test
+    fun rejectsLocalAndNonHttpTargets() {
+        assertTrue(!WebSearchClient.isSafePublicUrl("http://127.0.0.1/admin"))
+        assertTrue(!WebSearchClient.isSafePublicUrl("http://localhost/"))
+        assertTrue(!WebSearchClient.isSafePublicUrl("file:///etc/passwd"))
+        assertTrue(!WebSearchClient.isSafePublicUrl("https://192.168.1.1/"))
+        assertTrue(WebSearchClient.isSafePublicUrl("https://example.com/article"))
+    }
+}
