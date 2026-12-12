@@ -2,11 +2,14 @@ package app.droidpilot
 
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.UUID
 
 data class ProviderConfig(
     val name: String,
     val baseUrl: String,
-    val modelId: String
+    val modelId: String,
+    val id: String = UUID.randomUUID().toString(),
+    val enabled: Boolean = true
 )
 
 object ProviderConfigValidator {
@@ -16,32 +19,24 @@ object ProviderConfigValidator {
 
     fun validate(config: ProviderConfig): List<String> {
         val errors = mutableListOf<String>()
-
         if (config.name.isBlank()) errors += ERROR_NAME_REQUIRED
         if (config.modelId.isBlank()) errors += ERROR_MODEL_REQUIRED
         if (!isAllowedBaseUrl(config.baseUrl)) errors += ERROR_INVALID_URL
-
         return errors
     }
 
     private fun isAllowedBaseUrl(value: String): Boolean {
         if (value.isBlank()) return false
-
         return try {
             val uri = URI(value.trim())
             val scheme = uri.scheme?.lowercase()
             val host = uri.host?.lowercase()
-
             if (host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null) {
                 return false
             }
-
             when (scheme) {
                 "https" -> true
-                "http" -> host == "localhost" ||
-                    host == "127.0.0.1" ||
-                    host == "[::1]" ||
-                    host == "::1"
+                "http" -> host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1"
                 else -> false
             }
         } catch (_: URISyntaxException) {
