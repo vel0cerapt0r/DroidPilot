@@ -53,8 +53,10 @@ object ChatAttachmentReader {
         require(bytes.isNotEmpty()) { "Файл $name пуст" }
 
         return when {
-            mime.startsWith("audio/") || extension in AUDIO_EXTENSIONS ->
-                listOf(ChatAttachment(name, mime, dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            mime.startsWith("audio/") || extension in AUDIO_EXTENSIONS -> {
+                val audioMime = mime.takeIf { it.startsWith("audio/") } ?: mimeFromName(name)
+                listOf(ChatAttachment(name, audioMime, dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            }
             mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp") -> {
                 val normalized = normalizeImage(context, bytes, mime)
                 listOf(ChatAttachment(name, normalized.mimeType, dataBase64 = Base64.encodeToString(normalized.bytes, Base64.NO_WRAP), extractedText = normalized.ocrText))
