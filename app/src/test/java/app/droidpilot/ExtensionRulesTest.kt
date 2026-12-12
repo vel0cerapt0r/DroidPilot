@@ -70,4 +70,17 @@ class ExtensionRulesTest {
         val withoutPlugin = InstructionComposer.compose(instructions)
         assertFalse(withoutPlugin.contains("Только заметки"))
     }
+
+    @Test
+    fun instructionComposerIncludesOnlyMatchingProjectInstructions() {
+        val instructions = listOf(
+            UserInstruction("global", "Общее", "Всегда", InstructionScope.GLOBAL),
+            UserInstruction("p1", "Проект 1", "Только проект один", InstructionScope.PROJECT, scopeId = "project-1"),
+            UserInstruction("p2", "Проект 2", "Только проект два", InstructionScope.PROJECT, scopeId = "project-2")
+        )
+        val result = InstructionComposer.compose(instructions, projectId = "project-1")
+        assertTrue(result.contains("Всегда"))
+        assertTrue(result.contains("Только проект один"))
+        assertFalse(result.contains("Только проект два"))
+    }
 }
