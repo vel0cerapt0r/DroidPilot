@@ -15,10 +15,9 @@ object PluginPackageCodec {
     private val gson = Gson()
 
     fun encode(manifest: PluginManifest, instruction: String? = null): String {
+        require(manifest.kind == PluginKind.INSTRUCTION) { "Only declarative instruction plugins are supported" }
         require(PluginManifestValidator.validate(manifest).isEmpty()) { "Invalid plugin manifest" }
-        if (manifest.kind == PluginKind.INSTRUCTION) {
-            require(!instruction.isNullOrBlank()) { "Instruction plugin requires instruction text" }
-        }
+        require(!instruction.isNullOrBlank()) { "Instruction plugin requires instruction text" }
         require((instruction?.length ?: 0) <= MAX_PACKAGE_CHARS) { "Instruction is too large" }
         val encoded = gson.toJson(PluginPackage(SCHEMA_VERSION, manifest, instruction))
         require(encoded.length <= MAX_PACKAGE_CHARS) { "Plugin package is too large" }
@@ -43,11 +42,13 @@ object PluginPackageCodec {
         }
         val manifest = runCatching { gson.fromJson(manifestObject, PluginManifest::class.java) }
             .getOrElse { throw IllegalArgumentException("Invalid plugin manifest") }
+        require(manifest.kind == PluginKind.INSTRUCTION) { "Only declarative instruction plugins are supported" }
+        require(manifestObject.has("requestedPermissions") && manifestObject.get("requestedPermissions").isJsonArray) {
+            "Plugin permissions field is missing"
+        }
         require(PluginManifestValidator.validate(manifest).isEmpty()) { "Plugin manifest failed validation" }
         val instruction = root.get("instruction")?.takeUnless { it.isJsonNull }?.asString
-        if (manifest.kind == PluginKind.INSTRUCTION) {
-            require(!instruction.isNullOrBlank()) { "Instruction plugin has no instruction text" }
-        }
+        require(!instruction.isNullOrBlank()) { "Instruction plugin has no instruction text" }
         require((instruction?.length ?: 0) <= MAX_PACKAGE_CHARS) { "Instruction is too large" }
         return PluginPackage(SCHEMA_VERSION, manifest, instruction)
     }
