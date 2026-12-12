@@ -7,6 +7,13 @@ import java.net.InetAddress
 
 class WebSearchClientTest {
     @Test
+    fun detectsCurrentInformationRequestsForAutomaticSearch() {
+        assertTrue(WebSearchClient.shouldSearchAutomatically("Какая сейчас цена биткоина?"))
+        assertTrue(WebSearchClient.shouldSearchAutomatically("Найди в интернете последние новости"))
+        assertTrue(!WebSearchClient.shouldSearchAutomatically("Объясни, что такое рекурсия"))
+    }
+
+    @Test
     fun parsesSearchResultsWithTitleUrlAndSnippet() {
         val html = """
             <div class="result">
