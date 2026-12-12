@@ -48,6 +48,7 @@ object ProviderBackupCodec {
                         addProperty("enabled", config.enabled)
                         addProperty("apiFormat", config.apiFormat)
                         addNullableProperty("transcriptionModelId", config.transcriptionModelId)
+                        addNullableProperty("cloudflareAccountId", config.cloudflareAccountId)
                         addNullableProperty("apiKey", entry.apiKey)
                     })
                 }
@@ -110,7 +111,8 @@ object ProviderBackupCodec {
                 enabled = item.boolean("enabled", true),
                 apiFormat = apiFormat,
                 transcriptionModelId = item.nullableString("transcriptionModelId")
-                    ?.takeIf { it.isNotBlank() }
+                    ?.takeIf { it.isNotBlank() },
+                cloudflareAccountId = item.nullableString("cloudflareAccountId")?.takeIf { it.isNotBlank() }
             )
             ProviderBackupEntry(config, item.nullableString("apiKey")?.takeIf { it.isNotBlank() })
         }
