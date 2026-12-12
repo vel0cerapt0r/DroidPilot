@@ -158,7 +158,7 @@ object ChatAttachmentReader {
                     "$fileName — информация",
                     "text/plain",
                     extractedText = buildString {
-                        append("Видео: " + fileName + "\nДлительность: " + formatVideoTimestamp(durationMs) + "\nИзвлечено ключевых кадров: " + timestamps.size + ". Видеоряд представлен кадрами с временными отметками.")
+                        append("Видео: " + fileName + "\nДлительность: " + VideoFramePolicy.formatTimestamp(durationMs) + "\nИзвлечено ключевых кадров: " + timestamps.size + ". Видеоряд представлен кадрами с временными отметками.")
                         audio.note?.let { append("\n" + it) }
                         if (audio.attachment != null) append("\nАудиодорожка AAC подготовлена для распознавания речи.")
                     }
@@ -177,10 +177,10 @@ object ChatAttachmentReader {
                     val output = ByteArrayOutputStream()
                     check(frame.compress(Bitmap.CompressFormat.JPEG, 82, output)) { "Не удалось подготовить кадр видео" }
                     result += ChatAttachment(
-                        "$fileName — кадр ${index + 1}",
+                        "$fileName — кадр ${index + 1} (${VideoFramePolicy.formatTimestamp(timestampMs)})",
                         "image/jpeg",
                         dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP),
-                        extractedText = "Кадр ${index + 1}, время ${formatVideoTimestamp(timestampMs)}."
+                        extractedText = "Кадр ${index + 1}, время ${VideoFramePolicy.formatTimestamp(timestampMs)}."
                     )
                 } finally {
                     frame.recycle()
@@ -193,14 +193,6 @@ object ChatAttachmentReader {
         }
     }
 
-    private fun formatVideoTimestamp(milliseconds: Long): String {
-        val totalSeconds = (milliseconds / 1_000L).coerceAtLeast(0L)
-        val hours = totalSeconds / 3_600L
-        val minutes = (totalSeconds % 3_600L) / 60L
-        val seconds = totalSeconds % 60L
-        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
-        else "%02d:%02d".format(minutes, seconds)
-    }
 
     private val TEXT_EXTENSIONS = setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql")
 
