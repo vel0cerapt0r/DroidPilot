@@ -34,4 +34,25 @@ class AudioTranscriptionClientTest {
         assertTrue(!text.contains("filename=\"voice\r\nX-Evil"))
         assertTrue(text.contains("voiceX-Evil: yes.mp3"))
     }
+
+    @Test
+    fun buildsTranscriptionEndpointFromBaseUrl() {
+        assertTrue(AudioTranscriptionClient.transcriptionEndpoint("https://api.example.com/v1/") ==
+            "https://api.example.com/v1/audio/transcriptions")
+    }
+
+    @Test
+    fun replacesInvalidMimeTypeBeforeWritingMultipartHeader() {
+        val body = AudioTranscriptionClient.buildMultipartBody(
+            modelId = "whisper-1",
+            fileName = "voice.mp3",
+            mimeType = "audio/mpeg\r\nX-Evil: yes",
+            fileBytes = byteArrayOf(1),
+            boundary = "safe-boundary"
+        )
+        val text = body.toString(Charsets.ISO_8859_1)
+        assertTrue(text.contains("Content-Type: application/octet-stream"))
+        assertTrue(!text.contains("X-Evil: yes"))
+    }
+
 }
