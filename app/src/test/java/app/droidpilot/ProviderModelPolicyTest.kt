@@ -1,0 +1,52 @@
+package app.droidpilot
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ProviderModelPolicyTest {
+    @Test
+    fun normalizesFetchedAndManuallyEnteredModelIdsWithoutDuplicates() {
+        assertEquals(
+            listOf("gpt-image-1", "gpt-4.1", "custom/model"),
+            ProviderModelPolicy.normalizeModelIds(listOf(" gpt-image-1 ", "", "gpt-4.1", "gpt-image-1", "custom/model"))
+        )
+    }
+
+    @Test
+    fun keepsSelectedModelWhenItExistsAndFallsBackWhenItDoesNot() {
+        val models = listOf("model-a", "model-b")
+        assertEquals("model-b", ProviderModelPolicy.resolveSelection(models, "model-b"))
+        assertEquals("model-a", ProviderModelPolicy.resolveSelection(models, "removed-model"))
+        assertNull(ProviderModelPolicy.resolveSelection(emptyList(), "removed-model"))
+    }
+
+    @Test
+    fun mergesDiscoveredModelsWithExistingManualModels() {
+        assertEquals(
+            listOf("manual-model", "provider-model", "another-model"),
+            ProviderModelPolicy.mergeModelIds(
+                existing = listOf("manual-model", "provider-model"),
+                discovered = listOf("provider-model", "another-model")
+            )
+        )
+    }
+
+    @Test
+    fun imageEndpointsAreDerivedFromProviderBaseUrl() {
+        assertEquals(
+            "https://api.example.com/v1/images/generations",
+            ImageApiEndpoints.generation("https://api.example.com/v1")
+        )
+        assertEquals(
+            "https://api.example.com/v1/images/edits",
+            ImageApiEndpoints.edit("https://api.example.com/v1/")
+        )
+    }
+
+    @Test
+    fun imageGenerationIsNotOfferedForAnthropicMessagesApi() {
+        assertEquals(false, ImageApiEndpoints.supportsImageApi(ProviderApiFormat.ANTHROPIC))
+        assertEquals(true, ImageApiEndpoints.supportsImageApi(ProviderApiFormat.OPENAI))
+    }
+}
