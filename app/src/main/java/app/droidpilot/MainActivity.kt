@@ -121,29 +121,24 @@ private fun DroidPilotApp() {
             }
         ) {
             Scaffold(
-                topBar = if (section != Section.CHAT) {
-                    { TopAppBar(
-                        title = {
-                            Column {
-                                Text(if (section == Section.CHAT) "DroidPilot" else section.title)
-                                if (section == Section.CHAT) Text("Чат · инструменты · Python", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = { drawerScope.launch { drawerState.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
-                            }
-                        },
-                        actions = {
-                            if (section != Section.CHAT) {
+                topBar = {
+                    if (section != Section.CHAT) {
+                        TopAppBar(
+                            title = { Text(section.title) },
+                            navigationIcon = {
+                                IconButton(onClick = { drawerScope.launch { drawerState.open() } }) {
+                                    Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
+                                }
+                            },
+                            actions = {
                                 IconButton(onClick = { section = Section.CHAT }) {
                                     Icon(Icons.Default.Chat, contentDescription = "Перейти в чат")
                                 }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-                    ) }
-                } else null,
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                        )
+                    }
+                },
                 containerColor = MaterialTheme.colorScheme.background
             ) { padding ->
                 when (section) {
