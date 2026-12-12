@@ -3,6 +3,7 @@ package app.droidpilot
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
+import com.google.gson.JsonParser
 import java.io.File
 import java.util.UUID
 
@@ -24,6 +25,12 @@ object ChatHistoryCodec {
 
     fun decode(encoded: String): ChatConversation {
         require(encoded.length <= 64 * 1024 * 1024) { "Conversation file is too large" }
+        val root = try { JsonParser.parseString(encoded).asJsonObject }
+            catch (error: Exception) { throw IllegalArgumentException("Invalid conversation data", error) }
+        require(root.has("id") && !root.get("id").isJsonNull && root.get("id").asString.isNotBlank()) {
+            "Conversation ID is missing"
+        }
+        require(root.has("messages") && root.get("messages").isJsonArray) { "Conversation messages are missing" }
         val conversation = try {
             gson.fromJson(encoded, ChatConversation::class.java)
         } catch (error: JsonParseException) {
