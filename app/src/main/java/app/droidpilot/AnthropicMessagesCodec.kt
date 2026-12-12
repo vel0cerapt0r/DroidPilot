@@ -59,10 +59,24 @@ object AnthropicMessagesCodec {
                 else -> converted.add(JsonObject().apply {
                     addProperty("role", "user")
                     add("content", JsonArray().apply {
-                        add(JsonObject().apply {
+                        val documentText = message.attachments.filter { !it.extractedText.isNullOrBlank() }
+                            .joinToString("\\n\\n") { "[Файл: ${it.fileName}]\\n${it.extractedText}" }
+                        val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                        if (text.isNotBlank()) add(JsonObject().apply {
                             addProperty("type", "text")
-                            addProperty("text", message.content)
+                            addProperty("text", text)
                         })
+                        message.attachments.filter { it.dataBase64 != null && it.mimeType.startsWith("image/") }.forEach { attachment ->
+                            val mediaType = attachment.mimeType.takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") } ?: "image/jpeg"
+                            add(JsonObject().apply {
+                                addProperty("type", "image")
+                                add("source", JsonObject().apply {
+                                    addProperty("type", "base64")
+                                    addProperty("media_type", mediaType)
+                                    addProperty("data", attachment.dataBase64)
+                                })
+                            })
+                        }
                     })
                 })
             }
