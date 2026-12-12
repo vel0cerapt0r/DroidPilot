@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PluginScreen(modifier: Modifier = Modifier) {
@@ -22,6 +25,9 @@ fun PluginScreen(modifier: Modifier = Modifier) {
     var instruction by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var exportJson by remember { mutableStateOf<String?>(null) }
+    var packageUrl by remember { mutableStateOf("") }
+    var downloading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -84,9 +90,54 @@ fun PluginScreen(modifier: Modifier = Modifier) {
         Text("Установленные расширения и ваши собственные плагины.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
-                Text("Импортировать")
+                Text("Из файла")
             }
         }
+        OutlinedTextField(
+            value = packageUrl,
+            onValueChange = { packageUrl = it },
+            label = { Text("HTTPS-ссылка на .droidplugin.json") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    downloading = true
+                    status = "Загружаю пакет плагина…"
+                    val result = runCatching {
+                        val source = withContext(Dispatchers.IO) {
+                            PluginPackageDownloader.download(packageUrl.trim())
+                        }
+                        val packageData = PluginPackageCodec.decode(source)
+                        val safeManifest = packageData.manifest.copy(enabled = false)
+                        require(store.list().none { it.id == safeManifest.id }) {
+                            "Плагин с таким идентификатором уже установлен"
+                        }
+                        store.install(safeManifest)
+                        if (safeManifest.kind == PluginKind.INSTRUCTION) {
+                            instructionStore.save(
+                                UserInstruction(
+                                    title = safeManifest.name,
+                                    content = packageData.instruction.orEmpty(),
+                                    scope = InstructionScope.PLUGIN,
+                                    scopeId = safeManifest.id
+                                )
+                            )
+                        }
+                        plugins = store.list()
+                        packageUrl = ""
+                        "Плагин загружен, проверен и установлен отключённым."
+                    }
+                    status = result.getOrElse {
+                        "Загрузка отклонена: " + (it.message ?: "ошибка сети")
+                    }
+                    downloading = false
+                }
+            },
+            enabled = packageUrl.isNotBlank() && !downloading,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (downloading) "Загрузка…" else "Загрузить по HTTPS") }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(plugins, key = { it.id }) { plugin ->
