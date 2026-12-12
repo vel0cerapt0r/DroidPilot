@@ -50,10 +50,11 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         if (uris.isNotEmpty()) {
             scope.launch {
                 uris.forEach { uri ->
-                    runCatching { withContext(Dispatchers.IO) { ChatAttachmentReader.read(context, uri) } }
-                        .onSuccess { attachment ->
-                            if (pendingAttachments.size < 10) pendingAttachments.add(attachment)
-                            else status = "Можно прикрепить не более 10 файлов"
+                    runCatching { withContext(Dispatchers.IO) { ChatAttachmentReader.readAll(context, uri) } }
+                        .onSuccess { attachments ->
+                            val available = (10 - pendingAttachments.size).coerceAtLeast(0)
+                            pendingAttachments.addAll(attachments.take(available))
+                            if (attachments.size > available) status = "Можно прикрепить не более 10 файлов/страниц"
                         }
                         .onFailure { status = it.message ?: "Не удалось добавить файл" }
                 }
