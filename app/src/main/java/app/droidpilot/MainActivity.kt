@@ -5,14 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,47 +20,111 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Section(val title: String) {
-    CHAT("Чат"), DEVICE("Телефон"), FILES("Файлы"), PLUGINS("Плагины"),
-    INSTRUCTIONS("Инструкции"), SETTINGS("Модели"), SANDBOX("Код"), PHONE_SETTINGS("Доступ")
+    CHAT("Чат"), DEVICE("Управление телефоном"), FILES("Файлы"),
+    PLUGINS("Плагины"), INSTRUCTIONS("Инструкции"), SETTINGS("Модели и API"),
+    PHONE_SETTINGS("Настройки управления")
 }
 
 @Composable
 private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    Section.entries.forEach { item ->
-                        val icon = when (item) {
-                            Section.CHAT -> Icons.Default.Chat
-                            Section.DEVICE -> Icons.Default.PhoneAndroid
-                            Section.FILES -> Icons.Default.Folder
-                            Section.PLUGINS -> Icons.Default.Extension
-                            Section.INSTRUCTIONS -> Icons.Default.Description
-                            Section.SETTINGS -> Icons.Default.Tune
-                            Section.SANDBOX -> Icons.Default.Code
-                            Section.PHONE_SETTINGS -> Icons.Default.Settings
-                        }
-                        NavigationBarItem(
+    var drawerOpen by remember { mutableStateOf(false) }
+    val colors = darkColorScheme(
+        primary = androidx.compose.ui.graphics.Color(0xFF80CBC4),
+        onPrimary = androidx.compose.ui.graphics.Color(0xFF062B2A),
+        primaryContainer = androidx.compose.ui.graphics.Color(0xFF174B4A),
+        onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFB8F2E9),
+        secondary = androidx.compose.ui.graphics.Color(0xFFB39DDB),
+        onSecondary = androidx.compose.ui.graphics.Color(0xFF251A3B),
+        secondaryContainer = androidx.compose.ui.graphics.Color(0xFF40345C),
+        onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFE6D9FF),
+        tertiary = androidx.compose.ui.graphics.Color(0xFFFFCC80),
+        background = androidx.compose.ui.graphics.Color(0xFF101820),
+        surface = androidx.compose.ui.graphics.Color(0xFF17232D),
+        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF243440),
+        onSurface = androidx.compose.ui.graphics.Color(0xFFE5EEF2),
+        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB1C2CB),
+        outline = androidx.compose.ui.graphics.Color(0xFF536A76)
+    )
+
+    MaterialTheme(colorScheme = colors) {
+        ModalNavigationDrawer(
+            drawerState = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed),
+            gesturesEnabled = true,
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.widthIn(max = 320.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text("DroidPilot", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Ваш ИИ-помощник", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HorizontalDivider()
+                    NavigationDrawerItem(
+                        label = { Text("Чат и Python") },
+                        selected = section == Section.CHAT,
+                        onClick = { section = Section.CHAT; drawerOpen = false },
+                        icon = { Icon(Icons.Default.Chat, null) },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    listOf(
+                        Section.DEVICE to Icons.Default.PhoneAndroid,
+                        Section.FILES to Icons.Default.Folder,
+                        Section.PLUGINS to Icons.Default.Extension,
+                        Section.INSTRUCTIONS to Icons.Default.Description,
+                        Section.SETTINGS to Icons.Default.Tune,
+                        Section.PHONE_SETTINGS to Icons.Default.Settings
+                    ).forEach { (item, icon) ->
+                        NavigationDrawerItem(
+                            label = { Text(item.title) },
                             selected = section == item,
-                            onClick = { section = item },
-                            icon = { Icon(icon, contentDescription = item.title) },
-                            label = { Text(item.title) }
+                            onClick = { section = item; drawerOpen = false },
+                            icon = { Icon(icon, contentDescription = null) },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                         )
                     }
+                    Spacer(Modifier.weight(1f))
+                    Text("DroidPilot · ранняя версия", Modifier.padding(20.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        ) { padding ->
-            when (section) {
-                Section.CHAT -> ChatScreen(Modifier.padding(padding))
-                Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
-                Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
-                Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
-                Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
-                Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
-                Section.SANDBOX -> SandboxScreen(Modifier.padding(padding))
-                Section.PHONE_SETTINGS -> PhoneControlSettingsScreen(Modifier.padding(padding))
+        ) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(if (section == Section.CHAT) "DroidPilot" else section.title)
+                                if (section == Section.CHAT) Text("Чат · инструменты · Python", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { drawerOpen = true }) {
+                                Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
+                            }
+                        },
+                        actions = {
+                            if (section != Section.CHAT) {
+                                IconButton(onClick = { section = Section.CHAT }) {
+                                    Icon(Icons.Default.Chat, contentDescription = "Перейти в чат")
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.background
+            ) { padding ->
+                when (section) {
+                    Section.CHAT -> ChatScreen(Modifier.padding(padding))
+                    Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
+                    Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
+                    Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
+                    Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
+                    Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
+                    Section.PHONE_SETTINGS -> PhoneControlSettingsScreen(Modifier.padding(padding))
+                }
             }
         }
     }
