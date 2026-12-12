@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ChatHistoryCodecTest {
     @Test
-    fun conversationRoundTripsMessagesAndAttachments() {
+    fun conversationRoundTripsMessagesAttachmentsAndGeneratedFiles() {
         val conversation = ChatConversation(
             id = "chat-1",
             title = "Проверка истории",
@@ -15,7 +15,7 @@ class ChatHistoryCodecTest {
                 ChatMessage("user", "Посмотри файл", attachments = listOf(
                     ChatAttachment("note.txt", "text/plain", extractedText = "Содержимое")
                 )),
-                ChatMessage("assistant", "Файл прочитан")
+                ChatMessage("assistant", "Файл прочитан", generatedFiles = listOf(GeneratedFileRef("12345678-1234-1234-1234-123456789012", "report.pdf", "application/pdf", 4096L)))
             )
         )
 
