@@ -132,12 +132,14 @@ object ChatAttachmentReader {
                 val entry = zip.nextEntry ?: break
                 entriesSeen++
                 require(entriesSeen <= MAX_ARCHIVE_ENTRIES) { "В архиве слишком много файлов" }
-                if (!entry.isDirectory && isRelevantEntry(entry.name, extension)) {
+                if (!entry.isDirectory) {
                     val remaining = MAX_ARCHIVE_TEXT_BYTES - totalBytes
-                    require(remaining > 0) { "Извлечённый текст архива превышает 4 МБ" }
+                    require(remaining > 0) { "Распакованный архив превышает безопасный лимит 4 МБ" }
                     val extracted = readLimited(zip, minOf(MAX_ARCHIVE_ENTRY_BYTES, remaining))
                     totalBytes += extracted.size
-                    selected[entry.name] = extracted.toString(Charsets.UTF_8)
+                    if (isRelevantEntry(entry.name, extension)) {
+                        selected[entry.name] = extracted.toString(Charsets.UTF_8)
+                    }
                 }
                 zip.closeEntry()
             }
