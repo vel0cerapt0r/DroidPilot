@@ -49,14 +49,11 @@ class ProviderStore(context: Context) {
                 put("enabled", provider.enabled)
             })
         }
-        check(preferences.edit().putString(PROVIDERS, array.toString()).commit()) {
-            "Unable to save provider settings"
-        }
-        if (!apiKey.isNullOrBlank()) {
-            val encrypted = encrypt(apiKey)
-            check(preferences.edit().putString(KEY_PREFIX + config.id, encrypted).commit()) {
-                "Unable to save encrypted API key"
-            }
+        val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let(::encrypt)
+        val editor = preferences.edit().putString(PROVIDERS, array.toString())
+        if (encryptedKey != null) editor.putString(KEY_PREFIX + config.id, encryptedKey)
+        check(editor.commit()) {
+            "Unable to save provider settings and encrypted API key"
         }
     }
 
