@@ -1,6 +1,10 @@
 package app.droidpilot
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.Html
@@ -9,6 +13,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
@@ -41,11 +46,9 @@ object ChatAttachmentReader {
         require(bytes.isNotEmpty()) { "Файл $name пуст" }
 
         return when {
-            mime.startsWith("image/") -> {
-                require(mime in setOf("image/jpeg", "image/png", "image/webp")) {
-                    "Формат изображения $mime пока не поддерживается. Используйте JPEG, PNG или WebP."
-                }
-                ChatAttachment(name, mime, dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
+            mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp") -> {
+                val normalized = normalizeImage(bytes, mime)
+                ChatAttachment(name, normalized.first, dataBase64 = Base64.encodeToString(normalized.second, Base64.NO_WRAP))
             }
             mime == "application/pdf" || extension == "pdf" ->
                 ChatAttachment(name, "application/pdf", extractedText = extractPdf(context, bytes))
@@ -60,6 +63,30 @@ object ChatAttachmentReader {
     }
 
     private val TEXT_EXTENSIONS = setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql")
+
+    private fun normalizeImage(bytes: ByteArray, sourceMime: String): Pair<String, ByteArray> {
+        val bitmap = if (Build.VERSION.SDK_INT >= 28) {
+            runCatching {
+                val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val width = info.size.width
+                    val height = info.size.height
+                    val scale = minOf(1f, 2048f / maxOf(width, height).toFloat())
+                    if (scale < 1f) decoder.setTargetSize((width * scale).toInt(), (height * scale).toInt())
+                }
+            }.getOrNull()
+        } else {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } ?: error("Не удалось прочитать изображение. Попробуйте сохранить его в JPEG или PNG.")
+        val format = if (sourceMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val outputMime = if (format == Bitmap.CompressFormat.PNG) "image/png" else "image/jpeg"
+        val output = ByteArrayOutputStream()
+        val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 88
+        check(bitmap.compress(format, quality, output)) { "Не удалось подготовить изображение для модели" }
+        bitmap.recycle()
+        return outputMime to output.toByteArray()
+    }
 
     private fun extractPdf(context: Context, bytes: ByteArray): String {
         PDFBoxResourceLoader.init(context)
