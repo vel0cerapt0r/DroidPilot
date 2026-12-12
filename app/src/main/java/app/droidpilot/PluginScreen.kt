@@ -195,8 +195,8 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
-        item { Text("Встроенные интеграции", style = MaterialTheme.typography.titleMedium) }
-        items(BuiltInPluginCatalog.all.filter { catalogItem -> plugins.none { it.id == catalogItem.id } }, key = { it.id }) { catalogItem ->
+        Text("Встроенные интеграции", style = MaterialTheme.typography.titleMedium)
+        BuiltInPluginCatalog.all.filter { catalogItem -> plugins.none { it.id == catalogItem.id } }.forEach { catalogItem ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(catalogItem.name, style = MaterialTheme.typography.titleMedium)
