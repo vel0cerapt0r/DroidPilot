@@ -1,5 +1,9 @@
 package app.droidpilot
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +65,34 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
+    var backupPassword by remember { mutableStateOf("") }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<String?>(null) }
+    var showImportConfirm by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val data = pendingExport
+        pendingExport = null
+        if (uri != null && data != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
+                    ?: error("Не удалось создать файл")
+            }.onSuccess { status = "Резервная копия сохранена" }
+                .onFailure { status = "Не удалось сохранить резервную копию: ${it.message}" }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readNBytes(2_500_001)
+                    require(bytes.size <= 2_500_000) { "Файл резервной копии слишком большой" }
+                    String(bytes, Charsets.UTF_8)
+                } ?: error("Не удалось открыть файл")
+            }.onSuccess { pendingImport = it; showImportConfirm = true }
+                .onFailure { status = "Не удалось прочитать файл: ${it.message}" }
+        }
+    }
 
     val selected = providers.firstOrNull { it.id == selectedId }
 
@@ -74,6 +106,51 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Резервная копия провайдеров", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Экспорт включает API-ключи, но файл будет зашифрован паролем. Используйте отдельный надёжный пароль и храните файл в безопасном месте.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = backupPassword,
+                    onValueChange = { backupPassword = it },
+                    label = { Text("Пароль резервной копии (от 8 символов)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = backupPassword.length >= 8,
+                        onClick = {
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { store.exportBackup(backupPassword) }
+                                }
+                                result.onSuccess {
+                                    pendingExport = it
+                                    exportLauncher.launch("DroidPilot-backup.json")
+                                }.onFailure { status = "Не удалось подготовить копию: ${it.message}" }
+                            }
+                        }
+                    ) { Text("Экспорт") }
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        enabled = backupPassword.length >= 8,
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) }
+                    ) { Text("Импорт") }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = name, onValueChange = { name = it },
@@ -273,6 +350,40 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             "Проверка использует endpoint /models. У некоторых провайдеров список моделей может быть недоступен.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showImportConfirm && pendingImport != null) {
+        AlertDialog(
+            onDismissRequest = { showImportConfirm = false; pendingImport = null },
+            title = { Text("Заменить текущие настройки?") },
+            text = { Text("Импорт заменит список провайдеров и ключи в DroidPilot. Продолжить?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val backup = pendingImport
+                    showImportConfirm = false
+                    pendingImport = null
+                    if (backup != null) {
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { store.importBackup(backup, backupPassword) }
+                            }
+                            result.onSuccess {
+                                providers.clear()
+                                providers.addAll(store.listProviders())
+                                defaultProviderId = store.defaultProviderId()
+                                selectedId = defaultProviderId ?: providers.firstOrNull()?.id
+                                editingProviderId = null
+                                name = ""; modelId = ""; transcriptionModelId = ""; apiKey = ""
+                                status = "Резервная копия успешно импортирована"
+                            }.onFailure { status = "Импорт не выполнен: ${it.message}" }
+                        }
+                    }
+                }) { Text("Заменить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportConfirm = false; pendingImport = null }) { Text("Отмена") }
+            }
         )
     }
 }
