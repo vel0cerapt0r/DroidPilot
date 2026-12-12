@@ -87,7 +87,7 @@ object ChatAttachmentReader {
                 ChatAttachment(
                     "$fileName — информация",
                     "text/plain",
-                    extractedText = "Видео: $fileName\\nДлительность: ${formatVideoTimestamp(durationMs)}\\nИзвлечено ключевых кадров: ${timestamps.size}. Видеоряд представлен кадрами с временными отметками."
+                    extractedText = "Видео: $fileName\nДлительность: ${formatVideoTimestamp(durationMs)}\nИзвлечено ключевых кадров: ${timestamps.size}. Видеоряд представлен кадрами с временными отметками."
                 )
             )
             timestamps.forEachIndexed { index, timestampMs ->
@@ -187,7 +187,7 @@ object ChatAttachmentReader {
                     "$fileName — страница ${page + 1}",
                     "image/jpeg",
                     dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP),
-                    extractedText = pageText?.let { "Распознанный текст страницы ${page + 1}:\\n$it" }
+                    extractedText = pageText?.let { "Распознанный текст страницы ${page + 1}:\n$it" }
                 )
             }
             if (recognizedPages == 0) {
