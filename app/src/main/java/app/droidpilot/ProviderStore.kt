@@ -30,7 +30,8 @@ class ProviderStore(context: Context) {
                     name = item.getString("name"),
                     baseUrl = item.getString("baseUrl"),
                     modelId = item.getString("modelId"),
-                    enabled = item.optBoolean("enabled", true)
+                    enabled = item.optBoolean("enabled", true),
+                    apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI)
                 )
             }
         }.getOrDefault(emptyList())
@@ -47,6 +48,7 @@ class ProviderStore(context: Context) {
                 put("baseUrl", provider.baseUrl)
                 put("modelId", provider.modelId)
                 put("enabled", provider.enabled)
+                put("apiFormat", provider.apiFormat)
             })
         }
         val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let(::encrypt)
