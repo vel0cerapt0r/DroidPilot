@@ -1,6 +1,6 @@
 package app.droidpilot
 
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -63,9 +63,9 @@ object ProviderBackupCodec {
             put("version", VERSION)
             put("kdf", KDF)
             put("iterations", KDF_ITERATIONS)
-            put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
-            put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            put("salt", Base64.getEncoder().withoutPadding().encodeToString(salt))
+            put("iv", Base64.getEncoder().withoutPadding().encodeToString(iv))
+            put("ciphertext", Base64.getEncoder().withoutPadding().encodeToString(encrypted))
         }.toString().also {
             require(it.length <= MAX_BACKUP_CHARS) { "Backup is too large" }
         }
@@ -80,9 +80,9 @@ object ProviderBackupCodec {
         require(envelope.optString("kdf") == KDF) { "Unsupported backup encryption" }
         val iterations = envelope.optInt("iterations", -1)
         require(iterations == KDF_ITERATIONS) { "Unsupported backup key derivation settings" }
-        val salt = Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
-        val iv = Base64.decode(envelope.getString("iv"), Base64.NO_WRAP)
-        val ciphertext = Base64.decode(envelope.getString("ciphertext"), Base64.NO_WRAP)
+        val salt = Base64.getDecoder().decode(envelope.getString("salt"))
+        val iv = Base64.getDecoder().decode(envelope.getString("iv"))
+        val ciphertext = Base64.getDecoder().decode(envelope.getString("ciphertext"))
         require(salt.size == SALT_BYTES && iv.size == IV_BYTES && ciphertext.size >= 16) {
             "Invalid backup data"
         }
