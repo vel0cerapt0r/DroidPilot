@@ -60,8 +60,8 @@ object AnthropicMessagesCodec {
                     addProperty("role", "user")
                     add("content", JsonArray().apply {
                         val documentText = message.attachments.filter { !it.extractedText.isNullOrBlank() }
-                            .joinToString("\\n\\n") { "[Файл: ${it.fileName}]\\n${it.extractedText}" }
-                        val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                            .joinToString("\n\n") { "[Файл: ${it.fileName}]\n${it.extractedText}" }
+                        val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\n\n")
                         if (text.isNotBlank()) add(JsonObject().apply {
                             addProperty("type", "text")
                             addProperty("text", text)
