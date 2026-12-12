@@ -23,7 +23,7 @@ class McpProtocolTest {
             McpTool("phone.status", "Get phone status", JsonObject(), { "ready" })
         ))
         val response = protocol.handle("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
-        val tools = JsonParser.parseString(response).asJsonObject
+        val tools = JsonParser.parseString(response!!).asJsonObject
             .getAsJsonObject("result").getAsJsonArray("tools")
         assertEquals("phone.status", tools[0].asJsonObject.get("name").asString)
     }
@@ -34,7 +34,7 @@ class McpProtocolTest {
             McpTool("phone.status", "Get phone status", JsonObject(), { "ready" })
         ))
         val response = protocol.handle("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"phone.status","arguments":{}}}""")
-        val result = JsonParser.parseString(response).asJsonObject.getAsJsonObject("result")
+        val result = JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result")
         assertEquals("ready", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
         assertFalse(result.get("isError").asBoolean)
     }
@@ -43,6 +43,6 @@ class McpProtocolTest {
     fun unknownToolReturnsToolError() {
         val protocol = McpProtocol()
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
-        assertTrue(JsonParser.parseString(response).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
+        assertTrue(JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
     }
 }
