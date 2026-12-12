@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -65,7 +65,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     val selected = providers.firstOrNull { it.id == selectedId }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Провайдеры API", style = MaterialTheme.typography.headlineSmall)
@@ -180,57 +180,54 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
 
         if (providers.isNotEmpty()) {
             Text("Сохранённые провайдеры", style = MaterialTheme.typography.titleMedium)
-            LazyColumn(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(providers, key = { it.id }) { provider ->
-                    Card(
-                        onClick = { selectedId = provider.id; status = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selectedId == provider.id)
-                                MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(provider.name, style = MaterialTheme.typography.titleSmall)
-                                Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
-                                provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
-                                Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
-                                Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
-                            }
-                            Column {
-                                TextButton(onClick = {
-                                    editingProviderId = provider.id
-                                    name = provider.name
-                                    baseUrl = provider.baseUrl
-                                    modelId = provider.modelId
-                                    transcriptionModelId = provider.transcriptionModelId.orEmpty()
-                                    apiFormat = provider.apiFormat
-                                    apiKey = ""
-                                    validationMessage = null
-                                    status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
-                                }) { Text("Изменить") }
-                                TextButton(onClick = {
-                                    store.setDefaultProvider(provider.id)
-                                    defaultProviderId = provider.id
-                                    status = "Провайдер выбран для чата"
-                                }) { Text(if (defaultProviderId == provider.id) "Для чата ✓" else "Для чата") }
-                                TextButton(onClick = {
-                                store.deleteProvider(provider.id)
-                                if (editingProviderId == provider.id) editingProviderId = null
-                                providers.removeAll { it.id == provider.id }
-                                if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
-                                if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
-                                status = "Провайдер удалён"
-                            }) { Text("Удалить") }
-                            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                providers.forEach { provider ->
+                Card(
+                    onClick = { selectedId = provider.id; status = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectedId == provider.id)
+                            MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(provider.name, style = MaterialTheme.typography.titleSmall)
+                            Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
+                            provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
+                            Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
+                            Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Column {
+                            TextButton(onClick = {
+                                editingProviderId = provider.id
+                                name = provider.name
+                                baseUrl = provider.baseUrl
+                                modelId = provider.modelId
+                                transcriptionModelId = provider.transcriptionModelId.orEmpty()
+                                apiFormat = provider.apiFormat
+                                apiKey = ""
+                                validationMessage = null
+                                status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
+                            }) { Text("Изменить") }
+                            TextButton(onClick = {
+                                store.setDefaultProvider(provider.id)
+                                defaultProviderId = provider.id
+                                status = "Провайдер выбран для чата"
+                            }) { Text(if (defaultProviderId == provider.id) "Для чата ✓" else "Для чата") }
+                            TextButton(onClick = {
+                            store.deleteProvider(provider.id)
+                            if (editingProviderId == provider.id) editingProviderId = null
+                            providers.removeAll { it.id == provider.id }
+                            if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
+                            if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
+                            status = "Провайдер удалён"
+                        }) { Text("Удалить") }
                         }
                     }
+                }
                 }
             }
             OutlinedButton(
