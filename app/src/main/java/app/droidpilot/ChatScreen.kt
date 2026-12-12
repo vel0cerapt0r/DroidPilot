@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 fun ChatScreen(modifier: Modifier = Modifier) {
@@ -47,6 +48,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var runningCode by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var remote by remember { mutableStateOf<Messenger?>(null) }
+    val sandboxRemote = remember { AtomicReference<Messenger?>(null) }
     var timeout by remember { mutableIntStateOf(5_000) }
 
     val incoming = remember {
@@ -67,10 +69,12 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 remote = binder?.let { Messenger(it) }
+                sandboxRemote.set(remote)
                 connected = remote != null
             }
             override fun onServiceDisconnected(name: ComponentName?) {
                 remote = null
+                sandboxRemote.set(null)
                 connected = false
                 runningCode = false
             }
@@ -237,14 +241,13 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                     if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
-                                val sandboxMessenger = remote
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         runCatching {
                                             val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxMessenger, code, timeoutMs) }.protocol())
+                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol())
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
                                     if (result.success && result.assistantText != null) messages.add(ChatMessage("assistant", result.assistantText))
