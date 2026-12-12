@@ -43,9 +43,17 @@ fun PluginScreen(modifier: Modifier = Modifier) {
         if (uri != null) {
             runCatching {
                 val source = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    val bytes = stream.readNBytes(PluginPackageCodec.MAX_PACKAGE_CHARS + 1)
-                    require(bytes.size <= PluginPackageCodec.MAX_PACKAGE_CHARS) { "Файл слишком большой" }
-                    bytes.toString(Charsets.UTF_8)
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= PluginPackageCodec.MAX_PACKAGE_CHARS) { "Файл слишком большой" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray().toString(Charsets.UTF_8)
                 } ?: error("Не удалось прочитать файл")
                 val packageData = PluginPackageCodec.decode(source)
                 val safeManifest = packageData.manifest.copy(enabled = false)
