@@ -60,12 +60,12 @@ object AudioTranscriptionClient {
     ): ByteArray {
         val output = ByteArrayOutputStream()
         fun writeText(value: String) = output.write(value.toByteArray(Charsets.UTF_8))
-        writeText("--$boundary\\r\\nContent-Disposition: form-data; name=\\"model\\"\\r\\n\\r\\n$modelId\\r\\n")
-        val safeName = fileName.replace(Regex("[\\\\r\\\\n\\\\\\\"]"), "")
-        writeText("--$boundary\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"$safeName\\"\\r\\n")
-        writeText("Content-Type: $mimeType\\r\\n\\r\\n")
+        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n$modelId\r\n")
+        val safeName = fileName.replace("\r", "").replace("\n", "").replace("\"", "").replace("\\", "")
+        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+        writeText("Content-Type: $mimeType\r\n\r\n")
         output.write(fileBytes)
-        writeText("\\r\\n--$boundary--\\r\\n")
+        writeText("\r\n--$boundary--\r\n")
         return output.toByteArray()
     }
 }
