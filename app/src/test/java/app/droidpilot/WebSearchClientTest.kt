@@ -11,6 +11,7 @@ class WebSearchClientTest {
         assertTrue(WebSearchClient.shouldSearchAutomatically("Какая сейчас цена биткоина?"))
         assertTrue(WebSearchClient.shouldSearchAutomatically("Найди в интернете последние новости"))
         assertTrue(!WebSearchClient.shouldSearchAutomatically("Объясни, что такое рекурсия"))
+        assertTrue(!WebSearchClient.shouldSearchAutomatically("Расскажи о сценарии фильма"))
     }
 
     @Test
