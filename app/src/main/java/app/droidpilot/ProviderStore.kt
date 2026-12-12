@@ -65,6 +65,18 @@ class ProviderStore(context: Context) {
         return decrypt(encrypted)
     }
 
+    fun defaultProviderId(): String? = preferences.getString(DEFAULT_PROVIDER, null)
+
+    fun setDefaultProvider(providerId: String?) {
+        preferences.edit().putString(DEFAULT_PROVIDER, providerId).apply()
+    }
+
+    fun defaultProvider(): ProviderConfig? {
+        val providers = listProviders().filter { it.enabled }
+        val preferredId = defaultProviderId()
+        return providers.firstOrNull { it.id == preferredId } ?: providers.firstOrNull()
+    }
+
     fun deleteProvider(providerId: String) {
         val providers = listProviders().filterNot { it.id == providerId }
         val array = JSONArray()
@@ -80,7 +92,8 @@ class ProviderStore(context: Context) {
         preferences.edit()
             .putString(PROVIDERS, array.toString())
             .remove(KEY_PREFIX + providerId)
-            .commit()
+            .apply()
+        if (defaultProviderId() == providerId) setDefaultProvider(null)
     }
 
     private fun encrypt(value: String): String {
@@ -122,6 +135,7 @@ class ProviderStore(context: Context) {
     private companion object {
         const val PREFERENCES = "droidpilot_provider_store"
         const val PROVIDERS = "providers"
+        const val DEFAULT_PROVIDER = "default_provider"
         const val KEY_PREFIX = "api_key_"
         const val KEY_ALIAS = "droidpilot_provider_api_keys_v1"
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
