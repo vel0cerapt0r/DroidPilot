@@ -68,9 +68,24 @@ jobs:
       - name: Restore persistent signing key
         shell: bash
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/droidpilot-release.jks"
-          chmod 600 "$RUNNER_TEMP/droidpilot-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/droidpilot-release.jks" >> "$GITHUB_ENV"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/droidpilot-release.p12"
+          chmod 600 "$RUNNER_TEMP/droidpilot-release.p12"
+      - name: Validate and normalize signing key
+        shell: bash
+        run: |
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/droidpilot-release.p12" \
+            -srcstoretype PKCS12 \
+            -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -srcalias "$ANDROID_KEY_ALIAS" \
+            -srckeypass "$ANDROID_KEY_PASSWORD" \
+            -destkeystore "$RUNNER_TEMP/droidpilot-release-verified.p12" \
+            -deststoretype PKCS12 \
+            -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -destkeypass "$ANDROID_KEY_PASSWORD" \
+            -destalias "$ANDROID_KEY_ALIAS"
+          chmod 600 "$RUNNER_TEMP/droidpilot-release-verified.p12"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/droidpilot-release-verified.p12" >> "$GITHUB_ENV"
       - name: Build signed release APK
         run: gradle :app:assembleRelease
       - name: Publish versioned release
