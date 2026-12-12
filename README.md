@@ -15,6 +15,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
 
 ## Current limitations
+- HTTPS URL import currently accepts declarative instruction packages only. Redirects are rejected, downloads are size-limited, and packages are not cryptographically signed yet.
 - A public third-party plugin catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
@@ -30,7 +31,7 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) be
 Never commit API keys, passwords, signing credentials, or personal data. Provider secrets are stored on-device using Android Keystore-backed encryption. Plugins must not receive device capabilities without explicit user consent.
 
 ## Roadmap
-1. Third-party plugin import/export, catalogue and signed package format.
+1. Public third-party plugin catalogue and signed package format.
 2. Plugin permission approval and isolated runtime for supported extension types.
 3. Instruction editing, import/export and project-specific profiles.
 4. Provider/model adapters, streaming and conversation persistence.
