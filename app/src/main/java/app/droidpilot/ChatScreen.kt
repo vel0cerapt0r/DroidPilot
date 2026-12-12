@@ -94,7 +94,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                             activePluginIds = enabledPluginIds
                         )
                         val systemPrompt = buildString {
-                            append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу.")
+                            append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
                             if (customInstructions.isNotBlank()) {
                                 append("\n\nПользовательские инструкции:\n")
                                 append(customInstructions)
