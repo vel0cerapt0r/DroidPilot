@@ -20,7 +20,9 @@ object PluginPackageCodec {
             require(!instruction.isNullOrBlank()) { "Instruction plugin requires instruction text" }
         }
         require((instruction?.length ?: 0) <= MAX_PACKAGE_CHARS) { "Instruction is too large" }
-        return gson.toJson(PluginPackage(SCHEMA_VERSION, manifest, instruction))
+        val encoded = gson.toJson(PluginPackage(SCHEMA_VERSION, manifest, instruction))
+        require(encoded.length <= MAX_PACKAGE_CHARS) { "Plugin package is too large" }
+        return encoded
     }
 
     fun decode(source: String): PluginPackage {
