@@ -14,7 +14,8 @@ class ProviderBackupCodecTest {
                 modelId = "deepseek/deepseek-chat",
                 id = "provider-1",
                 apiFormat = ProviderApiFormat.OPENAI,
-                transcriptionModelId = "whisper-1"
+                transcriptionModelId = "whisper-1",
+                cloudflareAccountId = "0123456789abcdef0123456789abcdef"
             ),
             apiKey = "secret-token"
         )
