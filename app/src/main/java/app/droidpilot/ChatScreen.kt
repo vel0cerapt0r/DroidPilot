@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.History
@@ -49,7 +52,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
 
 @Composable
-fun ChatScreen(modifier: Modifier = Modifier) {
+fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openHistoryRequest: Int = 0, newChatRequest: Int = 0) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
     val historyStore = remember(context) { ChatHistoryStore(context) }
@@ -64,6 +67,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
     var historyReady by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showTaskPreview by remember { mutableStateOf(false) }
+    var attachmentMenuExpanded by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val generatedFileStore = remember(context) { GeneratedFileStore(context) }
     var previewFile by remember { mutableStateOf<GeneratedFileRef?>(null) }
@@ -192,6 +197,37 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         onDispose { if (bound) runCatching { context.unbindService(connection) } }
     }
 
+    LaunchedEffect(openHistoryRequest) {
+        if (openHistoryRequest > 0) {
+            historyItems = withContext(Dispatchers.IO) { historyStore.list() }
+            showHistory = true
+        }
+    }
+
+    LaunchedEffect(newChatRequest) {
+        if (newChatRequest > 0) {
+            val snapshot = messages.toList()
+            if (snapshot.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    historyStore.save(
+                        ChatConversation(
+                            currentConversationId,
+                            ChatHistoryStore.titleFor(snapshot),
+                            System.currentTimeMillis(),
+                            snapshot
+                        )
+                    )
+                }
+            }
+            currentConversationId = ChatHistoryStore.newId()
+            messages.clear()
+            pendingAttachments.clear()
+            status = null
+            input = ""
+        }
+    }
+
+
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) { historyStore.list() }
         historyItems = loaded
@@ -230,64 +266,16 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxSize().imePadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
         val provider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
             ?: store.defaultProvider()?.also { activeProviderId = it.id; activeModelId = it.modelId }
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(0.dp)) {
-                            Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
-                        }
-                        DropdownMenu(expanded = providerMenuExpanded, onDismissRequest = { providerMenuExpanded = false }) {
-                            configuredProviders.filter { it.enabled }.forEach { item ->
-                                DropdownMenuItem(
-                                    text = { Text(item.name) },
-                                    onClick = {
-                                        activeProviderId = item.id
-                                        activeModelId = ProviderModelPolicy.resolveSelection(item.modelIds, item.modelId).orEmpty()
-                                        store.setDefaultProvider(item.id)
-                                        providerMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = { chatModelMenuExpanded = true },
-                            enabled = provider != null && provider.modelIds.isNotEmpty(),
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text(activeModelId.ifBlank { "Модель не выбрана" }, style = MaterialTheme.typography.labelSmall)
-                        }
-                        DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
-                            provider?.modelIds?.forEach { model ->
-                                DropdownMenuItem(
-                                    text = { Text(model) },
-                                    onClick = {
-                                        activeModelId = model
-                                        val updated = provider.copy(
-                                            modelId = model,
-                                            modelIds = ProviderModelPolicy.normalizeModelIds(provider.modelIds + model)
-                                        )
-                                        store.saveProvider(updated)
-                                        val index = configuredProviders.indexOfFirst { it.id == updated.id }
-                                        if (index >= 0) configuredProviders[index] = updated
-                                        store.setDefaultProvider(updated.id)
-                                        chatModelMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            IconButton(onClick = onOpenMenu) { Icon(Icons.Default.Menu, contentDescription = "Открыть боковое меню") }
+            Text("DroidPilot", style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = { showTaskPreview = true }, enabled = messages.any { it.generatedFiles.isNotEmpty() }) {
+                Icon(Icons.Default.Visibility, contentDescription = "Предпросмотр результатов задачи")
             }
         }
-        Spacer(Modifier.height(8.dp))
         LazyColumn(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -542,48 +530,63 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row {
-                        IconButton(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, enabled = !isSending) {
-                            Icon(Icons.Default.AttachFile, contentDescription = "Прикрепить файл")
+                        Box {
+                            IconButton(onClick = { attachmentMenuExpanded = true }, enabled = !isSending && !isGeneratingImage) {
+                                Icon(Icons.Default.Add, contentDescription = "Добавить вложение")
+                            }
+                            DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Фото и изображения") },
+                                    onClick = { attachmentMenuExpanded = false; attachmentPicker.launch(arrayOf("image/*")) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Документы и файлы") },
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                                    onClick = { attachmentMenuExpanded = false; attachmentPicker.launch(arrayOf("*/*")) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Python-редактор") },
+                                    leadingIcon = { Icon(Icons.Default.Code, null) },
+                                    onClick = { attachmentMenuExpanded = false; showCode = !showCode }
+                                )
+                            }
                         }
-                        IconButton(onClick = { showCode = !showCode }) {
-                            Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    historyItems = withContext(Dispatchers.IO) { historyStore.list() }
-                                    showHistory = true
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                                Text(provider?.name ?: "Провайдер", maxLines = 1)
+                            }
+                            DropdownMenu(expanded = providerMenuExpanded, onDismissRequest = { providerMenuExpanded = false }) {
+                                configuredProviders.filter { it.enabled }.forEach { item ->
+                                    DropdownMenuItem(text = { Text(item.name) }, onClick = {
+                                        activeProviderId = item.id
+                                        activeModelId = ProviderModelPolicy.resolveSelection(item.modelIds, item.modelId).orEmpty()
+                                        store.setDefaultProvider(item.id)
+                                        providerMenuExpanded = false
+                                    })
                                 }
-                            },
-                            enabled = !isSending
-                        ) {
-                            Icon(Icons.Default.History, contentDescription = "История чатов")
+                            }
                         }
-                        TextButton(
-                            onClick = {
-                                val snapshot = messages.toList()
-                                scope.launch {
-                                    if (snapshot.isNotEmpty()) {
-                                        withContext(Dispatchers.IO) {
-                                            historyStore.save(
-                                                ChatConversation(
-                                                    currentConversationId,
-                                                    ChatHistoryStore.titleFor(snapshot),
-                                                    System.currentTimeMillis(),
-                                                    snapshot
-                                                )
-                                            )
-                                        }
-                                    }
-                                    currentConversationId = ChatHistoryStore.newId()
-                                    messages.clear()
-                                    pendingAttachments.clear()
-                                    status = null
-                                    input = ""
+                        Box {
+                            TextButton(
+                                onClick = { chatModelMenuExpanded = true },
+                                enabled = provider != null && provider.modelIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 5.dp)
+                            ) { Text(activeModelId.ifBlank { "Модель" }, maxLines = 1) }
+                            DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
+                                provider?.modelIds?.forEach { model ->
+                                    DropdownMenuItem(text = { Text(model) }, onClick = {
+                                        activeModelId = model
+                                        val updated = provider.copy(modelId = model)
+                                        store.saveProvider(updated)
+                                        val index = configuredProviders.indexOfFirst { it.id == updated.id }
+                                        if (index >= 0) configuredProviders[index] = updated
+                                        chatModelMenuExpanded = false
+                                    })
                                 }
-                            },
-                            enabled = !isSending
-                        ) { Text("Новый чат") }
+                            }
+                        }
                     }
                     FilledIconButton(
                         onClick = {
@@ -651,6 +654,36 @@ fun ChatScreen(modifier: Modifier = Modifier) {
             }
         }
 
+    }
+
+    if (showTaskPreview) {
+        val taskFiles = messages.flatMap { it.generatedFiles }.distinctBy { it.id }.asReversed()
+        AlertDialog(
+            onDismissRequest = { showTaskPreview = false },
+            title = { Text("Результаты задачи") },
+            text = {
+                if (taskFiles.isEmpty()) Text("Созданных файлов пока нет.")
+                else LazyColumn(modifier = Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(taskFiles) { _, file ->
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(file.fileName, style = MaterialTheme.typography.bodyMedium)
+                                Text("${file.mimeType} · ${file.sizeBytes / 1024} КБ", style = MaterialTheme.typography.labelSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { previewFile = file; showTaskPreview = false }) { Text("Просмотр") }
+                                    TextButton(onClick = {
+                                        pendingDownload = file
+                                        val initialUri = AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)
+                                        downloadLauncher.launch(WorkspaceDownloadRequest(file.fileName, file.mimeType, initialUri))
+                                    }) { Text("Скачать") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTaskPreview = false }) { Text("Закрыть") } }
+        )
     }
 
     if (showHistory) {
