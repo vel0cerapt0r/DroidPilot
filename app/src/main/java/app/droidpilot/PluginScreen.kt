@@ -3,8 +3,8 @@ package app.droidpilot
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -85,7 +85,7 @@ fun PluginScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Плагины", style = MaterialTheme.typography.headlineMedium)
         Text("Установленные расширения и ваши собственные плагины.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,8 +139,8 @@ fun PluginScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (downloading) "Загрузка…" else "Загрузить по HTTPS") }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(plugins, key = { it.id }) { plugin ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            plugins.forEach { plugin ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(plugin.name, style = MaterialTheme.typography.titleMedium)
