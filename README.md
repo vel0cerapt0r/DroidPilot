@@ -8,7 +8,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - Add and remove OpenAI-compatible API providers; provider metadata is stored in private app preferences and API keys are encrypted with Android Keystore (AES/GCM).
 - Connection check sends the key in an Authorization header to the provider's /models endpoint.
 - Plugin registry for installed extension manifests, with enable/disable and removal.
-- Built-in plugin catalog now includes Calendar, Contacts, Email, Documents and GitHub. These modules can be added independently and start disabled; capability metadata is stored with each plugin.
+- Built-in plugin catalog now includes Calendar, Contacts, Gmail, Documents, GitHub and Code Execution. These modules can be added independently and start disabled; capability metadata is stored with each plugin.
 - Create user-owned instruction plugins. These are declarative instruction extensions, not executable code.
 - Import and export declarative plugin packages as JSON through Android's document picker. Packages are validated, size-limited, and installed disabled by default; duplicate plugin IDs are rejected. HTTPS URL import is also supported with bounded downloads and redirects disabled.
 - User instructions can be created, edited, enabled/disabled, prioritized, and composed into the chat system prompt. Global and plugin-scoped instructions are exposed in the UI; project-scoped filtering is implemented in the core composer but awaits project-management UI.
@@ -18,7 +18,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current limitations
 - HTTPS URL import currently accepts declarative instruction packages only. Redirects are rejected, downloads are size-limited, and packages are not cryptographically signed yet.
-- The five built-in integrations are currently catalog entries only; their operational adapters, permission prompts and account setup are the next implementation stage. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
+- The built-in integrations are currently catalog entries only; their operational adapters, permission prompts and account setup are the next implementation stage. Gmail OAuth/API integration and the isolated on-device code execution runtime are not implemented yet. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
 - Only OpenAI-compatible provider chat format is currently supported.
