@@ -28,4 +28,12 @@ class VideoFramePolicyTest {
     fun doesNotExceedConfiguredFrameLimit() {
         assertEquals(5, VideoFramePolicy.timestamps(3_600_000L).size)
     }
+
+    @Test
+    fun formatsFrameTimestampsForVisibleAttachmentLabels() {
+        assertEquals("00:00", VideoFramePolicy.formatTimestamp(0L))
+        assertEquals("01:01", VideoFramePolicy.formatTimestamp(61_000L))
+        assertEquals("1:01:01", VideoFramePolicy.formatTimestamp(3_661_000L))
+    }
+
 }
