@@ -15,7 +15,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
 
 ## Current limitations
-- A public third-party plugin catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins and remote API manifests only.
+- A public third-party plugin catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
 - Only OpenAI-compatible provider chat format is currently supported.
