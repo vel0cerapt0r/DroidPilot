@@ -33,6 +33,26 @@ class ProviderModelPolicyTest {
     }
 
     @Test
+    fun togglesModelSelectionWithoutDuplicates() {
+        assertEquals(
+            listOf("model-a", "model-c"),
+            ProviderModelPolicy.toggleSelection(listOf("model-a", "model-b"), "model-b")
+                .let { ProviderModelPolicy.toggleSelection(it, "model-c") }
+        )
+    }
+
+    @Test
+    fun selectAllAddsOnlyVisibleModelsAndKeepsExistingSelection() {
+        assertEquals(
+            listOf("manual-model", "model-a", "model-b"),
+            ProviderModelPolicy.selectVisible(
+                selected = listOf("manual-model", "model-a"),
+                visible = listOf("model-a", "model-b")
+            )
+        )
+    }
+
+    @Test
     fun parsesOpenAiCompatibleModelList() {
         assertEquals(
             listOf("model-a", "model-b"),
