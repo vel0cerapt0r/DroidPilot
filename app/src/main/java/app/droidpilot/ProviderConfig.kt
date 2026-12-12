@@ -12,7 +12,8 @@ data class ProviderConfig(
     val enabled: Boolean = true,
     val apiFormat: String = ProviderApiFormat.OPENAI,
     val transcriptionModelId: String? = null,
-    val cloudflareAccountId: String? = null
+    val cloudflareAccountId: String? = null,
+    val modelIds: List<String> = listOf(modelId)
 ) {
     fun withFormValues(
         name: String,
@@ -20,17 +21,18 @@ data class ProviderConfig(
         modelId: String,
         apiFormat: String,
         transcriptionModelId: String?,
-        cloudflareAccountId: String? = this.cloudflareAccountId
+        cloudflareAccountId: String? = this.cloudflareAccountId,
+        modelIds: List<String> = this.modelIds
     ): ProviderConfig = copy(
         name = name,
         baseUrl = baseUrl,
         modelId = modelId,
         apiFormat = apiFormat,
         transcriptionModelId = transcriptionModelId,
-        cloudflareAccountId = cloudflareAccountId
+        cloudflareAccountId = cloudflareAccountId,
+        modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId)
     )
 }
-
 
 object CloudflareWorkersAi {
     fun isValidAccountId(value: String): Boolean = value.trim().matches(Regex("[a-fA-F0-9]{32}"))
