@@ -52,6 +52,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
     var transcriptionModelId by remember { mutableStateOf("") }
+    var editingProviderId by remember { mutableStateOf<String?>(null) }
     var apiKey by remember { mutableStateOf("") }
     var apiFormat by remember { mutableStateOf(ProviderApiFormat.OPENAI) }
     var formatMenuExpanded by remember { mutableStateOf(false) }
@@ -130,7 +131,10 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
 
         Button(
             onClick = {
-                val config = ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = transcriptionModelId.trim().takeIf { it.isNotBlank() })
+                val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
+                val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel
+                ) ?: ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = formTranscriptionModel)
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
@@ -138,13 +142,15 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                         ProviderConfigValidator.ERROR_INVALID_URL in errors -> "Нужен корректный HTTPS URL (HTTP разрешён только для localhost)"
                         else -> "Укажите ID модели"
                     }
-                } else if (apiKey.isBlank()) {
+                } else if (apiKey.isBlank() && editingProviderId == null) {
                     validationMessage = "Укажите API-ключ"
                 } else {
-                    runCatching { store.saveProvider(config, apiKey.trim()) }
+                    runCatching { store.saveProvider(config, apiKey.trim().takeIf { it.isNotBlank() }) }
                         .onSuccess {
-                            providers.add(config)
+                            val existingIndex = providers.indexOfFirst { it.id == config.id }
+                            if (existingIndex >= 0) providers[existingIndex] = config else providers.add(config)
                             selectedId = config.id
+                            editingProviderId = null
                             if (defaultProviderId == null) {
                                 store.setDefaultProvider(config.id)
                                 defaultProviderId = config.id
@@ -154,13 +160,21 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             transcriptionModelId = ""
                             apiKey = ""
                             validationMessage = null
-                            status = "Провайдер сохранён"
+                            status = if (existingIndex >= 0) "Настройки провайдера обновлены" else "Провайдер сохранён"
                         }
                         .onFailure { validationMessage = "Не удалось безопасно сохранить настройки" }
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Сохранить провайдера") }
+        ) { Text(if (editingProviderId == null) "Сохранить провайдера" else "Сохранить изменения") }
+        if (editingProviderId != null) {
+            TextButton(onClick = {
+                editingProviderId = null
+                name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""
+                transcriptionModelId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
+                validationMessage = null
+            }) { Text("Отменить редактирование") }
+        }
 
         validationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -191,12 +205,24 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             }
                             Column {
                                 TextButton(onClick = {
+                                    editingProviderId = provider.id
+                                    name = provider.name
+                                    baseUrl = provider.baseUrl
+                                    modelId = provider.modelId
+                                    transcriptionModelId = provider.transcriptionModelId.orEmpty()
+                                    apiFormat = provider.apiFormat
+                                    apiKey = ""
+                                    validationMessage = null
+                                    status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
+                                }) { Text("Изменить") }
+                                TextButton(onClick = {
                                     store.setDefaultProvider(provider.id)
                                     defaultProviderId = provider.id
                                     status = "Провайдер выбран для чата"
                                 }) { Text(if (defaultProviderId == provider.id) "Для чата ✓" else "Для чата") }
                                 TextButton(onClick = {
                                 store.deleteProvider(provider.id)
+                                if (editingProviderId == provider.id) editingProviderId = null
                                 providers.removeAll { it.id == provider.id }
                                 if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
                                 if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
