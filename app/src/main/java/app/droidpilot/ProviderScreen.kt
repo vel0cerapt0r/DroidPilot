@@ -86,11 +86,19 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             DropdownMenu(expanded = formatMenuExpanded, onDismissRequest = { formatMenuExpanded = false }) {
                 DropdownMenuItem(
                     text = { Text("OpenAI-compatible") },
-                    onClick = { apiFormat = ProviderApiFormat.OPENAI; formatMenuExpanded = false }
+                    onClick = {
+                        if (baseUrl == "https://api.anthropic.com/v1") baseUrl = "https://api.openai.com/v1"
+                        apiFormat = ProviderApiFormat.OPENAI
+                        formatMenuExpanded = false
+                    }
                 )
                 DropdownMenuItem(
                     text = { Text("Anthropic Messages") },
-                    onClick = { apiFormat = ProviderApiFormat.ANTHROPIC; formatMenuExpanded = false }
+                    onClick = {
+                        if (baseUrl == "https://api.openai.com/v1") baseUrl = "https://api.anthropic.com/v1"
+                        apiFormat = ProviderApiFormat.ANTHROPIC
+                        formatMenuExpanded = false
+                    }
                 )
             }
         }
