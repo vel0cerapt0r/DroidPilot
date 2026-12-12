@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,12 +26,12 @@ private enum class Section(val title: String) {
     PHONE_SETTINGS("Настройки управления")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
-    var drawerOpen by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    LaunchedEffect(drawerOpen) { if (drawerOpen) drawerState.open() else drawerState.close() }
+    val drawerScope = rememberCoroutineScope()
     val colors = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF80CBC4),
         onPrimary = androidx.compose.ui.graphics.Color(0xFF062B2A),
@@ -52,7 +53,6 @@ private fun DroidPilotApp() {
     MaterialTheme(colorScheme = colors) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            onDismissRequest = { drawerOpen = false },
             gesturesEnabled = true,
             drawerContent = {
                 ModalDrawerSheet(
@@ -67,7 +67,7 @@ private fun DroidPilotApp() {
                     NavigationDrawerItem(
                         label = { Text("Чат и Python") },
                         selected = section == Section.CHAT,
-                        onClick = { section = Section.CHAT; drawerOpen = false },
+                        onClick = { section = Section.CHAT; drawerScope.launch { drawerState.close() } },
                         icon = { Icon(Icons.Default.Chat, null) },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
@@ -83,7 +83,7 @@ private fun DroidPilotApp() {
                         NavigationDrawerItem(
                             label = { Text(item.title) },
                             selected = section == item,
-                            onClick = { section = item; drawerOpen = false },
+                            onClick = { section = item; drawerScope.launch { drawerState.close() } },
                             icon = { Icon(icon, contentDescription = null) },
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                         )
@@ -103,7 +103,7 @@ private fun DroidPilotApp() {
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = { drawerOpen = true }) {
+                            IconButton(onClick = { drawerScope.launch { drawerState.open() } }) {
                                 Icon(Icons.Default.Menu, contentDescription = "Открыть меню")
                             }
                         },
