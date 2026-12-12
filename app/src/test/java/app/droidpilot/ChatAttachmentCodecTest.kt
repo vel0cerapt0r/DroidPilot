@@ -10,7 +10,7 @@ class ChatAttachmentCodecTest {
     fun estimatesAttachmentPayloadSize() {
         assertEquals(6L, ChatAttachment("image.jpg", "image/jpeg", dataBase64 = "aGVsbG8=").payloadSizeBytes())
         assertEquals(40L, ChatAttachment("notes.txt", "text/plain", extractedText = "Содержимое документа").payloadSizeBytes())
-        assertEquals(46L, ChatAttachment("photo.jpg", "image/jpeg", dataBase64 = "aGVsbG8=", extractedText = "Текст на фото").payloadSizeBytes())
+        assertEquals(32L, ChatAttachment("photo.jpg", "image/jpeg", dataBase64 = "aGVsbG8=", extractedText = "Текст на фото").payloadSizeBytes())
     }
 
     @Test
