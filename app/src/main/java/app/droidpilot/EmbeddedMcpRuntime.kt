@@ -97,7 +97,7 @@ class EmbeddedMcpRuntime(
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
         }
-    ).apply {
+    ).toMutableList().apply {
             pythonExecutor?.let { add(SandboxMcpTools.create(it)) }
         })
         return McpProtocol(tools)
