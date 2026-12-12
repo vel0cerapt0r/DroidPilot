@@ -46,6 +46,22 @@ class ProviderConfigValidatorTest {
     }
 
     @Test
+    fun rejectsCredentialsEmbeddedInEndpoint() {
+        val errors = ProviderConfigValidator.validate(
+            ProviderConfig(name = "Example", baseUrl = "https://user:secret@api.example.com/v1", modelId = "model")
+        )
+        assertTrue(errors.contains(ProviderConfigValidator.ERROR_INVALID_URL))
+    }
+
+    @Test
+    fun rejectsPublicHttpEndpoint() {
+        val errors = ProviderConfigValidator.validate(
+            ProviderConfig(name = "Example", baseUrl = "http://api.example.com/v1", modelId = "model")
+        )
+        assertTrue(errors.contains(ProviderConfigValidator.ERROR_INVALID_URL))
+    }
+
+    @Test
     fun acceptsHttpLocalEndpointForDevelopment() {
         val errors = ProviderConfigValidator.validate(
             ProviderConfig(name = "Local test", baseUrl = "http://127.0.0.1:8080/v1", modelId = "test-model")
