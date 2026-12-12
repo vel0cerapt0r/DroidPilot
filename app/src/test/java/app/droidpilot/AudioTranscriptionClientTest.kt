@@ -31,7 +31,7 @@ class AudioTranscriptionClientTest {
             boundary = "safe-boundary"
         )
         val text = body.toString(Charsets.ISO_8859_1)
-        assertTrue(!text.contains("X-Evil: yes"))
+        assertTrue(!text.contains("filename=\"voice\r\nX-Evil"))
         assertTrue(text.contains("voiceX-Evil: yes.mp3"))
     }
 }
