@@ -12,8 +12,9 @@ class EmbeddedMcpRuntime(
     private val settingsStore = PhoneControlSettingsStore(context)
 
     fun protocol(): McpProtocol {
-        if (!settingsStore.read().mcpEnabled) return McpProtocol()
-        val tools = listOf(
+        val tools = WebSearchMcpTools.create().toMutableList()
+        if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)
+        tools.addAll(listOf(
         McpTool(
             "phone.status",
             "Read DroidPilot phone-control status and granted capabilities.",
@@ -96,9 +97,9 @@ class EmbeddedMcpRuntime(
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
         }
-    ).toMutableList().apply {
+    ).apply {
             pythonExecutor?.let { add(SandboxMcpTools.create(it)) }
-        }
+        })
         return McpProtocol(tools)
     }
 
