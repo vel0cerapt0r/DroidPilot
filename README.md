@@ -3,7 +3,8 @@
 Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current milestone
-- Russian app shell with Chat, Phone, Files, Models, Plugins and Instructions sections.
+- Russian app shell with Chat, Phone, Files, Models, Plugins, Instructions and Python Sandbox sections.
+- Experimental Python code runner packaged with Chaquopy. Code is sent over Binder to a dedicated Android service declared with `android:isolatedProcess=true`; the UI applies source-size, output-size and execution-time limits.
 - OpenAI-compatible chat connection using the selected provider.
 - Add and remove OpenAI-compatible API providers; provider metadata is stored in private app preferences and API keys are encrypted with Android Keystore (AES/GCM).
 - Connection check sends the key in an Authorization header to the provider's /models endpoint.
@@ -18,10 +19,10 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current limitations
 - HTTPS URL import currently accepts declarative instruction packages only. Redirects are rejected, downloads are size-limited, and packages are not cryptographically signed yet.
-- The built-in integrations are currently catalog entries only; their operational adapters, permission prompts and account setup are the next implementation stage. Gmail OAuth/API integration and the isolated on-device code execution runtime are not implemented yet. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
+- The built-in integrations are currently catalog entries only; their operational adapters, permission prompts and account setup are the next implementation stage. Gmail OAuth/API integration is not implemented yet. The Python sandbox is an early implementation: isolated-process startup, Chaquopy compatibility, timeout recovery and filesystem behavior still require verification on physical Android devices. The first version does not provide project persistence or user-selected file access. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
-- Only OpenAI-compatible provider chat format is currently supported.
+- Only OpenAI-compatible provider chat format is currently supported. The sandbox currently runs Python only.
 
 ## Get the APK
 Open the repository's Actions tab, select the latest successful **Android APK** run, then download the `DroidPilot-debug` artifact. Pull request builds run tests and compilation but do not publish APK artifacts.
