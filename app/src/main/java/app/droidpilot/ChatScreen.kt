@@ -601,6 +601,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                     if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val recentMessages = messages.takeLast(20).toList()
+                                val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
+                                val selectedModelForRequest = activeModelId
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         runCatching {
@@ -615,14 +617,13 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                                 searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\n$it")) }
                                                 addAll(recentMessages)
                                             }
-                                            val activeProvider = store.defaultProvider()?.let { current ->
-                                                configuredProviders.firstOrNull { it.id == activeProviderId } ?: current
-                                            } ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
+                                            val activeProvider = selectedProviderForRequest
+                                                ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
                                             else ProviderChatClient.send(
                                         activeProvider.baseUrl,
-                                        activeModelId.ifBlank { activeProvider.modelId },
+                                        selectedModelForRequest.ifBlank { activeProvider.modelId },
                                         key,
                                         requestMessages,
                                         EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(),
