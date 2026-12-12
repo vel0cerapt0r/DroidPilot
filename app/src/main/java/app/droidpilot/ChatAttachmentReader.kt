@@ -100,7 +100,7 @@ object ChatAttachmentReader {
         PDDocument.load(ByteArrayInputStream(bytes)).use { document ->
             require(document.numberOfPages <= 200) { "PDF содержит более 200 страниц. Разделите документ на части." }
             val text = PDFTextStripper().getText(document).take(MAX_TEXT_CHARS)
-            if (text.isNotBlank()) {
+            if (OcrTextProcessor.isUseful(text)) {
                 return listOf(ChatAttachment(fileName, "application/pdf", extractedText = text))
             }
             val pageCount = minOf(document.numberOfPages, 5)
