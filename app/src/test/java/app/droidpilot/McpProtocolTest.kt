@@ -1,0 +1,48 @@
+package app.droidpilot
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class McpProtocolTest {
+    @Test
+    fun initializeReturnsMcpProtocolAndToolCapability() {
+        val response = McpProtocol().handle("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""")
+        val root = JsonParser.parseString(response).asJsonObject
+        assertEquals("2.0", root.get("jsonrpc").asString)
+        assertEquals("2024-11-05", root.getAsJsonObject("result").get("protocolVersion").asString)
+        assertTrue(root.getAsJsonObject("result").getAsJsonObject("capabilities").has("tools"))
+    }
+
+    @Test
+    fun toolsListReturnsRegisteredToolDefinitions() {
+        val protocol = McpProtocol(listOf(
+            McpTool("phone.status", "Get phone status", JsonObject(), { "ready" })
+        ))
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+        val tools = JsonParser.parseString(response).asJsonObject
+            .getAsJsonObject("result").getAsJsonArray("tools")
+        assertEquals("phone.status", tools[0].asJsonObject.get("name").asString)
+    }
+
+    @Test
+    fun toolsCallReturnsTextContentFromRegisteredHandler() {
+        val protocol = McpProtocol(listOf(
+            McpTool("phone.status", "Get phone status", JsonObject(), { "ready" })
+        ))
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"phone.status","arguments":{}}}""")
+        val result = JsonParser.parseString(response).asJsonObject.getAsJsonObject("result")
+        assertEquals("ready", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
+        assertFalse(result.get("isError").asBoolean)
+    }
+
+    @Test
+    fun unknownToolReturnsToolError() {
+        val protocol = McpProtocol()
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
+        assertTrue(JsonParser.parseString(response).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
+    }
+}
