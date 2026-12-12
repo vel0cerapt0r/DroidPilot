@@ -16,6 +16,18 @@ object WebSearchClient {
     private const val MAX_PAGE_CHARS = 18_000
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
+    internal fun shouldSearchAutomatically(query: String): Boolean {
+        val text = query.lowercase()
+        val patterns = listOf(
+            "сейчас", "сегодня", "вчера", "завтра", "актуаль", "последн", "новост",
+            "цена", "стоимост", "курс", "погод", "расписан", "обновлен", "релиз",
+            "версия", "найди", "поищи", "в интернете", "на данный момент", "сколько стоит",
+            "где купить", "что происходит", "2026", "latest", "current", "news", "price",
+            "weather", "release", "version", "today", "right now", "search the web"
+        )
+        return patterns.any { text.contains(it) }
+    }
+
     fun search(query: String): String {
         val normalized = query.trim()
         require(normalized.isNotEmpty()) { "Укажите поисковый запрос" }
