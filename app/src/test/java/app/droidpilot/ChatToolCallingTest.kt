@@ -10,9 +10,12 @@ class ChatToolCallingTest {
     @Test
     fun requestIncludesMcpToolsAsOpenAiFunctionTools() {
         val tool = JsonObject().apply {
-            addProperty("name", "phone.status")
-            addProperty("description", "Get status")
-            add("inputSchema", JsonObject().apply { addProperty("type", "object") })
+            addProperty("type", "function")
+            add("function", JsonObject().apply {
+                addProperty("name", "phone.status")
+                addProperty("description", "Get status")
+                add("parameters", JsonObject().apply { addProperty("type", "object") })
+            })
         }
         val request = JsonParser.parseString(
             ChatCompletionCodec.requestJson("model", listOf(ChatMessage("user", "status")), listOf(tool))
