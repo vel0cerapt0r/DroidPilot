@@ -31,7 +31,8 @@ class ProviderStore(context: Context) {
                     baseUrl = item.getString("baseUrl"),
                     modelId = item.getString("modelId"),
                     enabled = item.optBoolean("enabled", true),
-                    apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI)
+                    apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI),
+                    transcriptionModelId = item.optString("transcriptionModelId").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrDefault(emptyList())
@@ -49,6 +50,7 @@ class ProviderStore(context: Context) {
                 put("modelId", provider.modelId)
                 put("enabled", provider.enabled)
                 put("apiFormat", provider.apiFormat)
+                put("transcriptionModelId", provider.transcriptionModelId)
             })
         }
         val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let(::encrypt)
@@ -86,6 +88,8 @@ class ProviderStore(context: Context) {
                 put("baseUrl", provider.baseUrl)
                 put("modelId", provider.modelId)
                 put("enabled", provider.enabled)
+                put("apiFormat", provider.apiFormat)
+                put("transcriptionModelId", provider.transcriptionModelId)
             })
         }
         preferences.edit()
