@@ -6,6 +6,32 @@ import org.junit.Test
 
 class ProviderConfigValidatorTest {
     @Test
+    fun acceptsValidCloudflareAccountId() {
+        val errors = ProviderConfigValidator.validate(
+            ProviderConfig(
+                name = "Cloudflare",
+                baseUrl = "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
+                modelId = "@cf/meta/llama-3.2-11b-vision-instruct",
+                cloudflareAccountId = "0123456789abcdef0123456789abcdef"
+            )
+        )
+        assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun rejectsMalformedCloudflareAccountId() {
+        val errors = ProviderConfigValidator.validate(
+            ProviderConfig(
+                name = "Cloudflare",
+                baseUrl = "https://api.cloudflare.com/client/v4/accounts/not-an-id/ai/v1",
+                modelId = "model",
+                cloudflareAccountId = "not-an-id"
+            )
+        )
+        assertTrue(errors.contains(ProviderConfigValidator.ERROR_INVALID_CLOUDFLARE_ACCOUNT_ID))
+    }
+
+    @Test
     fun rejectsBlankProviderName() {
         val errors = ProviderConfigValidator.validate(
             ProviderConfig(name = " ", baseUrl = "https://api.example.com/v1", modelId = "model")
