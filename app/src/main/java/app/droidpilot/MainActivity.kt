@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
 private enum class Section(val title: String) {
     CHAT("Чат"), DEVICE("Управление телефоном"), FILES("Файлы"),
     PLUGINS("Плагины"), INSTRUCTIONS("Инструкции"), SETTINGS("Модели и API"),
-    PHONE_SETTINGS("Настройки управления")
+    PHONE_SETTINGS("Настройки управления"), APP_SETTINGS("Настройки приложения")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,7 +78,8 @@ private fun DroidPilotApp() {
                         Section.PLUGINS to Icons.Default.Extension,
                         Section.INSTRUCTIONS to Icons.Default.Description,
                         Section.SETTINGS to Icons.Default.Tune,
-                        Section.PHONE_SETTINGS to Icons.Default.Settings
+                        Section.PHONE_SETTINGS to Icons.Default.Settings,
+                        Section.APP_SETTINGS to Icons.Default.FolderOpen
                     ).forEach { (item, icon) ->
                         NavigationDrawerItem(
                             label = { Text(item.title) },
@@ -127,6 +128,7 @@ private fun DroidPilotApp() {
                     Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                     Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
                     Section.PHONE_SETTINGS -> PhoneControlSettingsScreen(Modifier.padding(padding))
+                    Section.APP_SETTINGS -> AppSettingsScreen(Modifier.padding(padding))
                 }
             }
         }

@@ -38,7 +38,15 @@ object GeneratedFileMcpTools {
             else -> error("encoding must be text or base64")
         }
         val ref = GeneratedFileStore(context).create(fileName, mimeType, bytes)
+        val workspaceResult = runCatching { WorkspaceStore(context).saveGeneratedFile(ref, bytes) }
+        val destinationMessage = workspaceResult.fold(
+            onSuccess = { savedName ->
+                if (savedName == null) "Рабочая папка не выбрана; файл доступен в чате для скачивания."
+                else "Копия сохранена в рабочую папку: $savedName."
+            },
+            onFailure = { "Файл доступен в чате, но копирование в рабочую папку не удалось: ${it.message ?: "ошибка доступа"}." }
+        )
         REF_PREFIX + com.google.gson.Gson().toJson(ref) +
-            "\nФайл сохранён. Он будет показан пользователю с действиями предпросмотра и скачивания."
+            "\n$destinationMessage Он будет показан пользователю с действиями предпросмотра и скачивания."
     }
 }

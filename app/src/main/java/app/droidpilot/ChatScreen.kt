@@ -3,6 +3,7 @@ package app.droidpilot
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
@@ -65,7 +66,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<GeneratedFileRef?>(null) }
-    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+    val downloadLauncher = rememberLauncherForActivityResult(CreateDocumentInWorkspaceContract()) { uri ->
         val file = pendingDownload
         if (uri != null && file != null) {
             scope.launch {
@@ -277,7 +278,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                             TextButton(onClick = { previewFile = file }) { Text("Предпросмотр") }
                                             TextButton(onClick = {
                                                 pendingDownload = file
-                                                downloadLauncher.launch(file.fileName)
+                                                val initialUri = AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)
+                                                downloadLauncher.launch(WorkspaceDownloadRequest(file.fileName, file.mimeType, initialUri))
                                             }) { Text("Скачать") }
                                         }
                                     }
@@ -464,8 +466,19 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                             val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(), activeProvider.apiFormat)
+                                            else ProviderChatClient.send(
+                                        activeProvider.baseUrl,
+                                        activeProvider.modelId,
+                                        key,
+                                        requestMessages,
+                                        EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(),
+                                        activeProvider.apiFormat,
+                                        AppSettingsStore(context).read().reasoningLevel
+                                    )
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
+                                    }
+                                    result.toolResults.forEach { output ->
+                                        messages.add(ChatMessage("assistant", "Результат операции:\n$output"))
                                     }
                                     if (result.success && result.assistantText != null) {
                                         messages.add(ChatMessage("assistant", result.assistantText, generatedFiles = result.generatedFiles))
@@ -570,7 +583,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     val file = previewFile
                     if (file != null) {
                         pendingDownload = file
-                        downloadLauncher.launch(file.fileName)
+                        val initialUri = AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)
+                        downloadLauncher.launch(WorkspaceDownloadRequest(file.fileName, file.mimeType, initialUri))
                     }
                     previewFile = null
                 }) { Text("Скачать") }

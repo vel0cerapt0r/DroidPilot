@@ -41,7 +41,8 @@ object ChatCompletionCodec {
     fun requestJson(
         modelId: String,
         messages: List<ChatMessage>,
-        tools: List<JsonObject> = emptyList()
+        tools: List<JsonObject> = emptyList(),
+        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
     ): String {
         require(modelId.isNotBlank()) { "Model ID is required" }
         require(messages.isNotEmpty()) { "At least one message is required" }
@@ -49,6 +50,7 @@ object ChatCompletionCodec {
         val root = JsonObject().apply {
             addProperty("model", modelId)
             addProperty("stream", false)
+            reasoningLevel.openAiValue?.let { addProperty("reasoning_effort", it) }
             add("messages", JsonArray().apply {
                 messages.forEach { message ->
                     add(JsonObject().apply {
