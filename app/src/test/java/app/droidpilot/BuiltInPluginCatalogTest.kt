@@ -5,7 +5,7 @@ import org.junit.Test
 
 class BuiltInPluginCatalogTest {
     @Test
-    fun providesFiveDistinctBuiltInIntegrations() {
+    fun providesSixDistinctBuiltInIntegrations() {
         val plugins = BuiltInPluginCatalog.all
         assertEquals(6, plugins.size)
         assertEquals(
