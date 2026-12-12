@@ -1,34 +1,36 @@
 package app.droidpilot
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 @Composable
 fun ChatScreen(modifier: Modifier = Modifier) {
@@ -39,101 +41,224 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var showCode by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf("print('Привет из DroidPilot!')\\n\\nfor i in range(3):\\n    print(i)") }
+    var codeOutput by remember { mutableStateOf<String?>(null) }
+    var runningCode by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(false) }
+    var remote by remember { mutableStateOf<Messenger?>(null) }
+    var timeout by remember { mutableIntStateOf(5_000) }
 
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("DroidPilot", style = MaterialTheme.typography.headlineMedium)
+    val incoming = remember {
+        Messenger(Handler(Looper.getMainLooper()) { message ->
+            if (message.what == SandboxWorkerService.MSG_RESULT) {
+                val raw = message.data.getString(SandboxWorkerService.KEY_RESULT).orEmpty()
+                val parsed = runCatching { JSONObject(raw) }.getOrNull()
+                val success = parsed?.optString("status", "error") == "success"
+                val resultText = parsed?.optString("output", raw) ?: raw
+                codeOutput = (if (success) "Выполнено" else "Ошибка") + "\\n" + resultText
+                messages.add(ChatMessage("assistant", "Результат выполнения Python:\\n$resultText"))
+                runningCode = false
+            }
+            true
+        })
+    }
+    val connection = remember(incoming) {
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                remote = binder?.let { Messenger(it) }
+                connected = remote != null
+            }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                remote = null
+                connected = false
+                runningCode = false
+            }
+        }
+    }
+    DisposableEffect(context, connection) {
+        val intent = Intent(context, SandboxWorkerService::class.java)
+        val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        onDispose { if (bound) runCatching { context.unbindService(connection) } }
+    }
+
+    Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
         val provider = store.defaultProvider()
-        Text(
-            provider?.let { "Модель: ${it.name} / ${it.modelId}" } ?: "Модель не выбрана. Добавьте провайдера в разделе «Модели».",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
+                    Text(provider?.modelId ?: "Добавьте API в разделе «Модели и API»", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(vertical = 6.dp)
         ) {
+            if (messages.isEmpty()) {
+                item {
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall)
+                            Text("Задавайте вопросы, управляйте телефоном или откройте Python-редактор кнопкой </> рядом с полем ввода.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             itemsIndexed(messages) { _, message ->
                 val isUser = message.role == "user"
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(if (isUser) "Вы" else "DroidPilot", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 0.96f),
+                        shape = RoundedCornerShape(if (isUser) 18.dp else 18.dp),
+                        color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(Modifier.padding(13.dp)) {
+                            Text(if (isUser) "Вы" else "DroidPilot", style = MaterialTheme.typography.labelSmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.tertiary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(message.content, style = MaterialTheme.typography.bodyMedium, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+            status?.let { error ->
+                item { Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
+        AnimatedVisibility(visible = showCode) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Python", style = MaterialTheme.typography.titleMedium)
+                        Text(if (connected) "Изолированный процесс подключён" else "Подключение…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedTextField(
+                        value = source,
+                        onValueChange = { source = it },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 210.dp),
+                        placeholder = { Text("Введите Python-код") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                        minLines = 5
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Лимит: ${timeout / 1000} сек.", style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = timeout.toFloat(),
+                            onValueChange = { timeout = it.toInt() },
+                            valueRange = SandboxPolicy.MIN_TIMEOUT_MS.toFloat()..SandboxPolicy.MAX_TIMEOUT_MS.toFloat(),
+                            steps = 13,
+                            enabled = !runningCode,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { timeout = 5_000 }, enabled = !runningCode) { Icon(Icons.Default.Stop, contentDescription = "Сбросить лимит") }
+                    }
+                    Button(
+                        onClick = {
+                            val errors = SandboxPolicy.validate(source)
+                            if (errors.isNotEmpty()) {
+                                codeOutput = errors.joinToString()
+                            } else {
+                                val runMessage = Message.obtain(null, SandboxWorkerService.MSG_RUN).apply {
+                                    data = Bundle().apply {
+                                        putString(SandboxWorkerService.KEY_SOURCE, source)
+                                        putInt(SandboxWorkerService.KEY_TIMEOUT, timeout)
+                                    }
+                                    replyTo = incoming
+                                }
+                                runCatching {
+                                    remote?.send(runMessage) ?: error("Python-процесс ещё не подключён")
+                                    runningCode = true
+                                    codeOutput = "Выполняется…"
+                                }.onFailure { codeOutput = it.message ?: "Не удалось запустить код" }
+                            }
+                        },
+                        enabled = connected && !runningCode && source.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (runningCode) "Выполняется…" else "Запустить Python") }
+                    codeOutput?.let {
+                        Text("Вывод", style = MaterialTheme.typography.labelLarge)
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                            Text(it, Modifier.fillMaxWidth().padding(10.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
         }
-        status?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Написать сообщение…") },
-                enabled = !isSending,
-                maxLines = 4
-            )
-            Button(
-                onClick = {
-                    val text = input.trim()
-                    if (text.isNotEmpty() && !isSending) {
-                        input = ""
-                        messages.add(ChatMessage("user", text))
-                        status = null
-                        isSending = true
-                        val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
-                        val customInstructions = InstructionComposer.compose(
-                            InstructionStore(context).list(),
-                            activePluginIds = enabledPluginIds
-                        )
-                        val systemPrompt = buildString {
-                            append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
-                            if (customInstructions.isNotBlank()) {
-                                append("\n\nПользовательские инструкции:\n")
-                                append(customInstructions)
-                            }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
+            tonalElevation = 3.dp
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Сообщение для DroidPilot…") },
+                    enabled = !isSending,
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row {
+                        IconButton(onClick = { showCode = !showCode }) {
+                            Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val activeProvider = store.defaultProvider()
-                                        ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
-                                    val key = store.readApiKey(activeProvider.id)
-                                    if (key.isNullOrBlank()) {
-                                        ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                                    } else {
-                                        ProviderChatClient.send(
-                                            activeProvider.baseUrl,
-                                            activeProvider.modelId,
-                                            key,
-                                            requestMessages,
-                                            EmbeddedMcpRuntime(context).protocol()
-                                        )
+                        TextButton(onClick = { messages.clear(); status = null }) { Text("Новый чат") }
+                    }
+                    FilledIconButton(
+                        onClick = {
+                            val text = input.trim()
+                            if (text.isNotEmpty() && !isSending) {
+                                input = ""
+                                messages.add(ChatMessage("user", text))
+                                status = null
+                                isSending = true
+                                val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
+                                val customInstructions = InstructionComposer.compose(InstructionStore(context).list(), activePluginIds = enabledPluginIds)
+                                val systemPrompt = buildString {
+                                    append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
+                                    if (customInstructions.isNotBlank()) append("\\n\\nПользовательские инструкции:\\n$customInstructions")
+                                }
+                                val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
+                                            val key = store.readApiKey(activeProvider.id)
+                                            if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
+                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context).protocol())
+                                        }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
-                                }.getOrElse {
-                                    ChatApiResult(false, message = "Не удалось прочитать настройки провайдера")
+                                    if (result.success && result.assistantText != null) messages.add(ChatMessage("assistant", result.assistantText))
+                                    else status = result.message
+                                    isSending = false
                                 }
                             }
-                            if (result.success && result.assistantText != null) {
-                                messages.add(ChatMessage("assistant", result.assistantText))
-                            } else {
-                                status = result.message
-                            }
-                            isSending = false
-                        }
+                        },
+                        enabled = input.isNotBlank() && !isSending
+                    ) {
+                        if (isSending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Send, contentDescription = "Отправить")
                     }
-                },
-                enabled = input.isNotBlank() && !isSending,
-                modifier = Modifier.padding(top = 4.dp)
-            ) { Text(if (isSending) "…" else "Отправить") }
+                }
+            }
         }
     }
 }
