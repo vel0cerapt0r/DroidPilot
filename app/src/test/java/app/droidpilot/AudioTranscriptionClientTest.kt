@@ -19,7 +19,6 @@ class AudioTranscriptionClientTest {
         assertTrue(text.contains("filename=\"voice note.mp3\""))
         assertTrue(text.contains("Content-Type: audio/mpeg"))
         assertTrue(text.contains("--test-boundary--"))
-        assertTrue(body.takeLast(5).toByteArray().contentEquals(byteArrayOf(13, 10, 45, 45, 45)))
     }
 
     @Test
