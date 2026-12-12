@@ -17,7 +17,16 @@ class EmbeddedMcpRuntime(private val context: Context) {
             schema(),
         ) { _ ->
             val settings = settingsStore.read()
-            "MCP=${if (settings.mcpEnabled) "enabled" else "disabled"}; accessibility=${if (PhoneAccessibilityService.isConnected()) "connected" else "not connected"}; gestures=${settings.allowGestures}; textInput=${settings.allowTextInput}; globalActions=${settings.allowGlobalActions}"
+            "MCP=${if (settings.mcpEnabled) "enabled" else "disabled"}; accessibility=${if (PhoneAccessibilityService.isConnected()) "connected" else "not connected"}; gestures=${settings.allowGestures}; textInput=${settings.allowTextInput}; screenRead=${settings.allowScreenRead}; globalActions=${settings.allowGlobalActions}"
+        },
+        McpTool(
+            "phone.read_screen",
+            "Read visible text and labels from the current Android window. Password fields are excluded and output is limited.",
+            schema()
+        ) { _ ->
+            requireAllowed(PhoneAction.READ_SCREEN, requireConfirmation = false)
+            PhoneAccessibilityService.instance?.readScreenText()
+                ?: error("No readable active window or Accessibility service is unavailable")
         },
         McpTool(
             "phone.open_accessibility_settings",
@@ -87,12 +96,14 @@ class EmbeddedMcpRuntime(private val context: Context) {
     ))
     }
 
-    private fun requireAllowed(action: PhoneAction) {
+    private fun requireAllowed(action: PhoneAction, requireConfirmation: Boolean = true) {
         val settings = settingsStore.read()
         check(PhoneControlPolicy.isAllowed(settings, action)) { "Action is disabled in Phone Control settings" }
         check(PhoneAccessibilityService.isConnected()) { "Enable DroidPilot Accessibility service first" }
-        check(!settings.requireConfirmation) {
-            "This action requires user confirmation. Confirmation UI is not connected yet; disable confirmation only if you accept this risk."
+        if (requireConfirmation) {
+            check(!settings.requireConfirmation) {
+                "This action requires user confirmation. Confirmation UI is not connected yet; disable confirmation only if you accept this risk."
+            }
         }
     }
 
