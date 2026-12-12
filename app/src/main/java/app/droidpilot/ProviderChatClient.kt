@@ -1,5 +1,8 @@
 package app.droidpilot
 
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -10,19 +13,89 @@ data class ChatApiResult(
 )
 
 object ProviderChatClient {
+    private const val MAX_TOOL_ROUNDS = 4
+
     /** Blocking call. Invoke from Dispatchers.IO, never from the main thread. */
     fun send(
         baseUrl: String,
         modelId: String,
         apiKey: String,
-        messages: List<ChatMessage>
+        messages: List<ChatMessage>,
+        mcpProtocol: McpProtocol? = null
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
 
+        val conversation = messages.toMutableList()
+        val tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
+        repeat(MAX_TOOL_ROUNDS + 1) { round ->
+            val response = post(baseUrl, modelId, apiKey, conversation, tools)
+            if (!response.success) return response
+            val turn = runCatching { ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty()) }
+                .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ") }
+
+            if (turn.toolCalls.isEmpty()) {
+                val answer = turn.content?.takeIf { it.isNotBlank() }
+                    ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ")
+                return ChatApiResult(true, assistantText = answer, message = "OK")
+            }
+            if (mcpProtocol == null) {
+                return ChatApiResult(false, message = "Модель запросила инструменты, но MCP не подключён")
+            }
+            if (round == MAX_TOOL_ROUNDS) {
+                return ChatApiResult(false, message = "Превышен лимит последовательных вызовов MCP-инструментов")
+            }
+
+            conversation.add(ChatMessage("assistant", turn.content.orEmpty(), toolCalls = turn.toolCalls))
+            turn.toolCalls.forEach { call ->
+                val toolResult = runCatching {
+                    val arguments = JsonParser.parseString(call.arguments).asJsonObject
+                    val request = JsonObject().apply {
+                        addProperty("jsonrpc", "2.0")
+                        addProperty("id", call.id)
+                        addProperty("method", "tools/call")
+                        add("params", JsonObject().apply {
+                            addProperty("name", call.name)
+                            add("arguments", arguments)
+                        })
+                    }
+                    val result = mcpProtocol.handle(Gson().toJson(request))
+                        ?: error("MCP returned no response")
+                    val root = JsonParser.parseString(result).asJsonObject
+                    val content = root.getAsJsonObject("result")?.getAsJsonArray("content")
+                    content?.firstOrNull()?.asJsonObject?.get("text")?.asString
+                        ?: root.getAsJsonObject("error")?.get("message")?.asString
+                        ?: "MCP tool returned no content"
+                }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" }
+                conversation.add(
+                    ChatMessage(
+                        role = "tool",
+                        content = toolResult,
+                        toolCallId = call.id,
+                        name = call.name
+                    )
+                )
+            }
+        }
+        return ChatApiResult(false, message = "Не удалось завершить вызовы инструментов")
+    }
+
+    private data class HttpResult(
+        val success: Boolean,
+        val body: String? = null,
+        val message: String
+    )
+
+    private fun post(
+        baseUrl: String,
+        modelId: String,
+        apiKey: String,
+        messages: List<ChatMessage>,
+        tools: List<JsonObject>
+    ): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
-            val body = ChatCompletionCodec.requestJson(modelId, messages)
+            val body = ChatCompletionCodec.requestJson(modelId, messages, tools)
             connection = (URL(baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
@@ -32,14 +105,10 @@ object ProviderChatClient {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
             }
-            connection.outputStream.use { output ->
-                output.write(body.toByteArray(Charsets.UTF_8))
-            }
-
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-
             if (status !in 200..299) {
                 val message = when (status) {
                     401, 403 -> "Провайдер отклонил API-ключ или доступ (HTTP $status)"
@@ -47,14 +116,12 @@ object ProviderChatClient {
                     429 -> "Превышен лимит запросов провайдера (HTTP 429)"
                     else -> "Ошибка провайдера HTTP $status"
                 }
-                ChatApiResult(false, message = message)
+                HttpResult(false, message = message)
             } else {
-                val answer = ChatCompletionCodec.parseAssistantTextOrNull(responseBody)
-                if (answer == null) ChatApiResult(false, message = "Провайдер вернул пустой или неподдерживаемый ответ")
-                else ChatApiResult(true, assistantText = answer, message = "OK")
+                HttpResult(true, responseBody, "OK")
             }
         } catch (_: Exception) {
-            ChatApiResult(false, message = "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера")
+            HttpResult(false, message = "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера")
         } finally {
             connection?.disconnect()
         }
