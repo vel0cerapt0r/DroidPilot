@@ -38,6 +38,8 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
+private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
+
 fun ChatScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
@@ -53,8 +55,16 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     runCatching { withContext(Dispatchers.IO) { ChatAttachmentReader.readAll(context, uri) } }
                         .onSuccess { attachments ->
                             val available = (10 - pendingAttachments.size).coerceAtLeast(0)
-                            pendingAttachments.addAll(attachments.take(available))
-                            if (attachments.size > available) status = "Можно прикрепить не более 10 файлов/страниц"
+                            var remainingBytes = (MAX_PENDING_ATTACHMENT_BYTES - pendingAttachments.sumOf { it.payloadSizeBytes() }).coerceAtLeast(0L)
+                            val accepted = attachments.filter { attachment ->
+                                val size = attachment.payloadSizeBytes()
+                                if (size <= remainingBytes) {
+                                    remainingBytes -= size
+                                    true
+                                } else false
+                            }.take(available)
+                            pendingAttachments.addAll(accepted)
+                            if (accepted.size < attachments.size) status = "Ограничение вложений: не более 10 элементов и 24 МБ суммарно"
                         }
                         .onFailure { status = it.message ?: "Не удалось добавить файл" }
                 }
