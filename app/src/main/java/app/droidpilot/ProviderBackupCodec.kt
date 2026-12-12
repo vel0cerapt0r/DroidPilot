@@ -44,7 +44,7 @@ object ProviderBackupCodec {
                         addProperty("name", config.name)
                         addProperty("baseUrl", config.baseUrl)
                         addProperty("modelId", config.modelId)
-                        add("modelIds", JsonArray().apply { ProviderModelPolicy.normalizeModelIds(config.modelIds + config.modelId).forEach(::add) })
+                        add("modelIds", JsonArray().apply { ProviderModelPolicy.normalizeModelIds(config.modelIds + config.modelId).forEach { add(JsonPrimitive(it)) } })
                         addProperty("enabled", config.enabled)
                         addProperty("apiFormat", config.apiFormat)
                         addNullableProperty("transcriptionModelId", config.transcriptionModelId)
