@@ -64,7 +64,7 @@ object AudioTranscriptionClient {
     ): ByteArray {
         val output = ByteArrayOutputStream()
         fun writeText(value: String) = output.write(value.toByteArray(Charsets.UTF_8))
-        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n$modelId\r\n")
+        val safeModelId = modelId.filterNot { it.isISOControl() }\n        writeText("--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n$safeModelId\r\n")
         val safeName = fileName.filterNot { it.isISOControl() || it == '"' || it == '\\' }
         val safeMimeType = mimeType.takeIf {
             it.matches(Regex("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"))
