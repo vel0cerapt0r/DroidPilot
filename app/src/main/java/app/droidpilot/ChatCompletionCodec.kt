@@ -36,9 +36,13 @@ object ChatCompletionCodec {
 
     fun parseAssistantTextOrNull(responseBody: String): String? = runCatching {
         val root = JsonParser.parseString(responseBody).asJsonObject
-        val choices = root.getAsJsonArray("choices") ?: return null
-        val message = choices.firstOrNull()?.asJsonObject?.getAsJsonObject("message") ?: return null
-        message.get("content")?.takeUnless { it.isJsonNull }?.asString
+        root.getAsJsonArray("choices")
+            ?.firstOrNull()
+            ?.asJsonObject
+            ?.getAsJsonObject("message")
+            ?.get("content")
+            ?.takeUnless { it.isJsonNull }
+            ?.asString
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()
 }
