@@ -70,7 +70,7 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/droidpilot-release.p12"
           chmod 600 "$RUNNER_TEMP/droidpilot-release.p12"
-      - name: Validate and normalize signing key
+      - name: Validate private key password and normalize keystore
         shell: bash
         run: |
           keytool -importkeystore -noprompt \
