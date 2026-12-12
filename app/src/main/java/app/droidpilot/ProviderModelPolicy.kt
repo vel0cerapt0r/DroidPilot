@@ -11,6 +11,13 @@ object ProviderModelPolicy {
 
     fun mergeModelIds(existing: List<String>, discovered: List<String>): List<String> =
         normalizeModelIds(existing + discovered)
+
+    fun toggleSelection(selected: List<String>, modelId: String): List<String> =
+        if (modelId in selected) selected.filterNot { it == modelId }
+        else normalizeModelIds(selected + modelId)
+
+    fun selectVisible(selected: List<String>, visible: List<String>): List<String> =
+        normalizeModelIds(selected + visible)
 }
 
 object ImageApiEndpoints {
