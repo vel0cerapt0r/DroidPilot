@@ -53,6 +53,7 @@ class ProviderStore(context: Context) {
                 put("apiFormat", provider.apiFormat)
                 put("transcriptionModelId", provider.transcriptionModelId)
                 put("cloudflareAccountId", provider.cloudflareAccountId)
+                put("cloudflareAccountId", provider.cloudflareAccountId)
             })
         }
         val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let(::encrypt)
@@ -92,6 +93,7 @@ class ProviderStore(context: Context) {
                     put("enabled", provider.enabled)
                     put("apiFormat", provider.apiFormat)
                     put("transcriptionModelId", provider.transcriptionModelId)
+                put("cloudflareAccountId", provider.cloudflareAccountId)
                 })
             }
         }
@@ -126,6 +128,7 @@ class ProviderStore(context: Context) {
                 put("enabled", provider.enabled)
                 put("apiFormat", provider.apiFormat)
                 put("transcriptionModelId", provider.transcriptionModelId)
+                put("cloudflareAccountId", provider.cloudflareAccountId)
             })
         }
         preferences.edit()
