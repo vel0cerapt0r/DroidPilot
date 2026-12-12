@@ -43,7 +43,7 @@ object OcrEngine {
         }
         return try {
             api.setImage(bitmap)
-            OcrTextProcessor.clean(api.uTF8Text)
+            OcrTextProcessor.clean(api.getUTF8Text())
         } finally {
             runCatching { api.clear() }
         }
