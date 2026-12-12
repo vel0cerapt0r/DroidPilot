@@ -9,7 +9,8 @@ import java.net.URL
 data class ChatApiResult(
     val success: Boolean,
     val assistantText: String? = null,
-    val message: String
+    val message: String,
+    val generatedFiles: List<GeneratedFileRef> = emptyList()
 )
 
 object ProviderChatClient {
@@ -28,6 +29,7 @@ object ProviderChatClient {
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
 
         val conversation = messages.toMutableList()
+        val generatedFiles = mutableListOf<GeneratedFileRef>()
         var tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
         var retriedWithoutTools = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
@@ -49,7 +51,7 @@ object ProviderChatClient {
             if (turn.toolCalls.isEmpty()) {
                 val answer = turn.content?.takeIf { it.isNotBlank() }
                     ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ")
-                return ChatApiResult(true, assistantText = answer, message = "OK")
+                return ChatApiResult(true, assistantText = answer, message = "OK", generatedFiles = generatedFiles.toList())
             }
             if (mcpProtocol == null) {
                 return ChatApiResult(false, message = "Модель запросила инструменты, но MCP не подключён")
@@ -79,6 +81,11 @@ object ProviderChatClient {
                         ?: root.getAsJsonObject("error")?.get("message")?.asString
                         ?: "MCP tool returned no content"
                 }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" }
+                if (call.name == GeneratedFileMcpTools.TOOL_NAME && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
+                    val encodedRef = toolResult.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
+                    runCatching { Gson().fromJson(encodedRef, GeneratedFileRef::class.java) }
+                        .getOrNull()?.let { generatedFiles.add(it) }
+                }
                 conversation.add(
                     ChatMessage(
                         role = "tool",

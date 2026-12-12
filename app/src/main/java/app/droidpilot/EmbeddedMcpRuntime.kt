@@ -13,6 +13,7 @@ class EmbeddedMcpRuntime(
 
     fun protocol(): McpProtocol {
         val tools = WebSearchMcpTools.create().toMutableList()
+        tools.add(GeneratedFileMcpTools.create(context))
         if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)
         tools.addAll(listOf(
         McpTool(

@@ -2,6 +2,7 @@ package app.droidpilot
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Bundle
@@ -12,7 +13,10 @@ import android.os.Message
 import android.os.Messenger
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -52,8 +58,25 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
     var historyReady by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
+    val generatedFileStore = remember(context) { GeneratedFileStore(context) }
+    var previewFile by remember { mutableStateOf<GeneratedFileRef?>(null) }
+    var previewText by remember { mutableStateOf<String?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    var pendingDownload by remember { mutableStateOf<GeneratedFileRef?>(null) }
+    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val file = pendingDownload
+        if (uri != null && file != null) {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { generatedFileStore.copyTo(context, file, uri) } }
+                    .onSuccess { status = "Файл «${file.fileName}» сохранён." }
+                    .onFailure { status = it.message ?: "Не удалось сохранить файл" }
+            }
+        }
+        pendingDownload = null
+    }
+    var input by remember { mutableStateOf("") }
     val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -172,6 +195,21 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         historyReady = true
     }
 
+    LaunchedEffect(previewFile?.id) {
+        previewText = null
+        previewBitmap = null
+        previewError = null
+        val file = previewFile ?: return@LaunchedEffect
+        runCatching {
+            withContext(Dispatchers.IO) {
+                generatedFileStore.readTextPreview(file) to generatedFileStore.previewBitmap(file)
+            }
+        }.onSuccess { (text, bitmap) ->
+            previewText = text
+            previewBitmap = bitmap
+        }.onFailure { previewError = it.message ?: "Не удалось открыть предпросмотр" }
+    }
+
     LaunchedEffect(currentConversationId, messages.toList()) {
         if (historyReady && messages.isNotEmpty()) {
             val conversation = ChatConversation(
@@ -229,6 +267,21 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                             if (message.content.isNotBlank()) Text(message.content, style = MaterialTheme.typography.bodyMedium, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                             message.attachments.forEach { attachment ->
                                 Text("📎 ${attachment.fileName}", style = MaterialTheme.typography.bodySmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            message.generatedFiles.forEach { file ->
+                                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("📄 ${file.fileName}", style = MaterialTheme.typography.bodyMedium)
+                                        Text("${file.mimeType} · ${file.sizeBytes / 1024} КБ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(onClick = { previewFile = file }) { Text("Предпросмотр") }
+                                            TextButton(onClick = {
+                                                pendingDownload = file
+                                                downloadLauncher.launch(file.fileName)
+                                            }) { Text("Скачать") }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -388,8 +441,9 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                             else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(), activeProvider.apiFormat)
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
-                                    if (result.success && result.assistantText != null) messages.add(ChatMessage("assistant", result.assistantText))
-                                    else status = result.message
+                                    if (result.success && result.assistantText != null) {
+                                        messages.add(ChatMessage("assistant", result.assistantText, generatedFiles = result.generatedFiles))
+                                    } else status = result.message
                                     isSending = false
                                 }
                             }
@@ -452,6 +506,46 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Закрыть") } }
+        )
+
+    }
+
+    if (previewFile != null) {
+        AlertDialog(
+            onDismissRequest = { previewFile = null },
+            title = { Text(previewFile!!.fileName, maxLines = 2) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (previewError != null) {
+                        Text(previewError!!, color = MaterialTheme.colorScheme.error)
+                    } else if (previewBitmap != null) {
+                        Image(
+                            bitmap = previewBitmap!!.asImageBitmap(),
+                            contentDescription = "Предпросмотр ${previewFile!!.fileName}",
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else if (previewText != null) {
+                        Text(previewText!!, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    } else {
+                        Text("Для этого формата встроенный предпросмотр пока недоступен. Файл можно скачать и открыть подходящим приложением.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val file = previewFile
+                    if (file != null) {
+                        pendingDownload = file
+                        downloadLauncher.launch(file.fileName)
+                    }
+                    previewFile = null
+                }) { Text("Скачать") }
+            },
+            dismissButton = { TextButton(onClick = { previewFile = null }) { Text("Закрыть") } }
         )
     }
 }

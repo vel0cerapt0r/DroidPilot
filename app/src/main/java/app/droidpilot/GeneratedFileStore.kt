@@ -1,0 +1,113 @@
+package app.droidpilot
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.util.UUID
+
+data class GeneratedFileRef(
+    val id: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long
+)
+
+object GeneratedFilePolicy {
+    const val MAX_FILE_BYTES = 20 * 1024 * 1024
+
+    fun validateName(fileName: String) {
+        require(fileName.isNotBlank() && fileName.length <= 128) { "File name must contain 1–128 characters" }
+        require(fileName == fileName.trim() && !fileName.contains('/') && !fileName.contains('\\')) {
+            "File name must not contain a path"
+        }
+        require(fileName != "." && fileName != ".." && !fileName.contains("..")) { "Invalid file name" }
+        require(fileName.none { it.code < 32 || it in "<>:\"|?*" }) { "File name contains unsupported characters" }
+    }
+
+    fun validateMimeType(mimeType: String) {
+        require(mimeType.length in 3..128 && '/' in mimeType && mimeType.none { it.isWhitespace() }) {
+            "Invalid MIME type"
+        }
+    }
+
+    fun validateSize(size: Int) {
+        require(size in 1..MAX_FILE_BYTES) { "File must be between 1 byte and 20 MB" }
+    }
+}
+
+class GeneratedFileStore(context: Context) {
+    private val directory = File(context.filesDir, "generated_files").apply { mkdirs() }
+
+    fun create(fileName: String, mimeType: String, content: ByteArray): GeneratedFileRef {
+        GeneratedFilePolicy.validateName(fileName)
+        GeneratedFilePolicy.validateMimeType(mimeType)
+        GeneratedFilePolicy.validateSize(content.size)
+        val id = UUID.randomUUID().toString()
+        val destination = File(directory, "$id.bin")
+        val temporary = File(directory, "$id.tmp")
+        temporary.writeBytes(content)
+        check(temporary.renameTo(destination)) { "Unable to save generated file" }
+        return GeneratedFileRef(id, fileName, mimeType, content.size.toLong())
+    }
+
+    fun readBytes(file: GeneratedFileRef): ByteArray {
+        validateRef(file)
+        val source = File(directory, "${file.id}.bin")
+        check(source.isFile) { "Generated file is no longer available" }
+        check(source.length() == file.sizeBytes && source.length() <= GeneratedFilePolicy.MAX_FILE_BYTES) {
+            "Generated file size does not match"
+        }
+        return source.readBytes()
+    }
+
+    fun readTextPreview(file: GeneratedFileRef): String? {
+        val textual = file.mimeType.startsWith("text/") ||
+            file.mimeType.contains("json") || file.mimeType.contains("xml") ||
+            file.mimeType.contains("javascript") || file.mimeType.contains("yaml")
+        if (!textual) return null
+        val bytes = readBytes(file)
+        return bytes.toString(Charsets.UTF_8).take(200_000)
+    }
+
+    fun previewBitmap(file: GeneratedFileRef): Bitmap? {
+        val bytes = readBytes(file)
+        if (file.mimeType.startsWith("image/")) return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (file.mimeType != "application/pdf") return null
+        val temp = File.createTempFile("droidpilot-preview-", ".pdf", directory)
+        return try {
+            temp.writeBytes(bytes)
+            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    if (renderer.pageCount == 0) return null
+                    renderer.openPage(0).use { page ->
+                        val scale = minOf(1f, 1200f / page.width.toFloat())
+                        Bitmap.createBitmap(
+                            (page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        ).also { bitmap -> page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                    }
+                }
+            }
+        } finally {
+            temp.delete()
+        }
+    }
+
+    fun copyTo(context: Context, file: GeneratedFileRef, destination: Uri) {
+        val bytes = readBytes(file)
+        context.contentResolver.openOutputStream(destination, "w")?.use { it.write(bytes) }
+            ?: error("Unable to open destination file")
+    }
+
+    private fun validateRef(file: GeneratedFileRef) {
+        require(file.id.matches(Regex("[A-Za-z0-9-]{36}"))) { "Invalid generated file ID" }
+        GeneratedFilePolicy.validateName(file.fileName)
+        GeneratedFilePolicy.validateMimeType(file.mimeType)
+        require(file.sizeBytes in 1..GeneratedFilePolicy.MAX_FILE_BYTES.toLong()) { "Invalid generated file size" }
+    }
+}
