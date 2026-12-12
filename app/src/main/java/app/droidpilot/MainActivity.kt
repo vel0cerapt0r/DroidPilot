@@ -30,6 +30,7 @@ private enum class Section(val title: String) {
 @Composable
 private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
+    var openHistoryRequest by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val colors = darkColorScheme(
@@ -64,14 +65,27 @@ private fun DroidPilotApp() {
                         Text("Ваш ИИ-помощник", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     HorizontalDivider()
+                    Text("ЧАТ", Modifier.padding(start = 18.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     NavigationDrawerItem(
-                        label = { Text("Чат и Python") },
+                        label = { Text("Чат") },
                         selected = section == Section.CHAT,
                         onClick = { section = Section.CHAT; drawerScope.launch { drawerState.close() } },
                         icon = { Icon(Icons.Default.Chat, null) },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
+                    NavigationDrawerItem(
+                        label = { Text("История чатов") },
+                        selected = false,
+                        onClick = {
+                            section = Section.CHAT
+                            openHistoryRequest++
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("НАСТРОЙКИ И ИНСТРУМЕНТЫ", Modifier.padding(start = 18.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     listOf(
                         Section.DEVICE to Icons.Default.PhoneAndroid,
                         Section.FILES to Icons.Default.Folder,
@@ -95,8 +109,8 @@ private fun DroidPilotApp() {
             }
         ) {
             Scaffold(
-                topBar = {
-                    TopAppBar(
+                topBar = if (section != Section.CHAT) {
+                    { TopAppBar(
                         title = {
                             Column {
                                 Text(if (section == Section.CHAT) "DroidPilot" else section.title)
@@ -116,12 +130,12 @@ private fun DroidPilotApp() {
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-                    )
-                },
+                    ) }
+                } else null,
                 containerColor = MaterialTheme.colorScheme.background
             ) { padding ->
                 when (section) {
-                    Section.CHAT -> ChatScreen(Modifier.padding(padding))
+                    Section.CHAT -> ChatScreen(Modifier.padding(padding), onOpenMenu = { drawerScope.launch { drawerState.open() } }, openHistoryRequest = openHistoryRequest)
                     Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
                     Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
                     Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
