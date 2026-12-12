@@ -108,7 +108,7 @@ object ChatAttachmentReader {
                 ChatAttachment(
                     "$fileName — скан",
                     "text/plain",
-                    extractedText = "В PDF нет текстового слоя. Первые $pageCount страниц приложены как изображения. Для чтения скана нужна модель с поддержкой изображений (Vision)."
+                    extractedText = "В PDF нет текстового слоя. Первые $pageCount страниц будут распознаны локальным OCR; исходные страницы также приложены как изображения для Vision-моделей."
                 )
             )
             val renderer = PDFRenderer(document)
