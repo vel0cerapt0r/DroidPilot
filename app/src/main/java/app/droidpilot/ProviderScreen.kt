@@ -69,6 +69,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var apiFormat by remember { mutableStateOf(ProviderApiFormat.OPENAI) }
     var formatMenuExpanded by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(store.defaultProviderId() ?: providers.firstOrNull()?.id) }
+    var expandedProviderId by remember { mutableStateOf<String?>(null) }
     var defaultProviderId by remember { mutableStateOf(store.defaultProviderId()) }
     var status by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
@@ -368,58 +369,53 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
 
         if (providers.isNotEmpty()) {
             Text("Сохранённые провайдеры", style = MaterialTheme.typography.titleMedium)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 providers.forEach { provider ->
-                Card(
-                    onClick = { selectedId = provider.id; status = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selectedId == provider.id)
-                            MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(provider.name, style = MaterialTheme.typography.titleSmall)
-                            Text("Модели: " + provider.modelIds.joinToString(", "), style = MaterialTheme.typography.bodySmall)
-                            provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
-                            provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
-                            Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
-                            Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
-                        }
-                        Column {
-                            TextButton(onClick = {
-                                editingProviderId = provider.id
-                                name = provider.name
-                                baseUrl = provider.baseUrl
-                                modelId = provider.modelId
-                                modelIds.clear(); modelIds.addAll(provider.modelIds)
-                                availableModelIds.clear(); availableModelIds.addAll(provider.modelIds)
-                                transcriptionModelId = provider.transcriptionModelId.orEmpty()
-                                cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
-                                apiFormat = provider.apiFormat
-                                apiKey = ""
-                                validationMessage = null
-                                status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
-                            }) { Text("Изменить") }
-                            TextButton(onClick = {
-                                store.setDefaultProvider(provider.id)
-                                defaultProviderId = provider.id
-                                status = "Провайдер выбран для чата"
-                            }) { Text(if (defaultProviderId == provider.id) "Для чата ✓" else "Для чата") }
-                            TextButton(onClick = {
-                            store.deleteProvider(provider.id)
-                            if (editingProviderId == provider.id) editingProviderId = null
-                            providers.removeAll { it.id == provider.id }
-                            if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
-                            if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
-                            status = "Провайдер удалён"
-                        }) { Text("Удалить") }
+                    val expanded = expandedProviderId == provider.id
+                    val isDefault = defaultProviderId == provider.id
+                    Card(
+                        onClick = { selectedId = provider.id; expandedProviderId = if (expanded) null else provider.id; status = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = if (selectedId == provider.id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text(provider.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                        if (isDefault) Text(" · Для чата", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Text(provider.modelIds.take(2).joinToString(", ").ifBlank { "Модели не выбраны" } + if (provider.modelIds.size > 2) "  +${provider.modelIds.size - 2}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                TextButton(onClick = { selectedId = provider.id; expandedProviderId = if (expanded) null else provider.id }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text(if (expanded) "Свернуть" else "Подробнее") }
+                            }
+                            if (expanded) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
+                                Text(provider.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
+                                provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        editingProviderId = provider.id; name = provider.name; baseUrl = provider.baseUrl; modelId = provider.modelId
+                                        modelIds.clear(); modelIds.addAll(provider.modelIds); availableModelIds.clear(); availableModelIds.addAll(provider.modelIds)
+                                        transcriptionModelId = provider.transcriptionModelId.orEmpty(); cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
+                                        apiFormat = provider.apiFormat; apiKey = ""; validationMessage = null
+                                        status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
+                                    }) { Text("Изменить") }
+                                    TextButton(onClick = { store.setDefaultProvider(provider.id); defaultProviderId = provider.id; status = "Провайдер выбран для чата" }) { Text(if (isDefault) "Выбран для чата ✓" else "Для чата") }
+                                    TextButton(onClick = {
+                                        store.deleteProvider(provider.id); if (editingProviderId == provider.id) editingProviderId = null
+                                        providers.removeAll { it.id == provider.id }; if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
+                                        if (expandedProviderId == provider.id) expandedProviderId = null
+                                        if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
+                                        status = "Провайдер удалён"
+                                    }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
                         }
                     }
-                }
                 }
             }
             OutlinedButton(
