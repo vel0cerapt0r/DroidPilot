@@ -531,7 +531,11 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     } else if (previewText != null) {
                         Text(previewText!!, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     } else {
-                        Text("Для этого формата встроенный предпросмотр пока недоступен. Файл можно скачать и открыть подходящим приложением.")
+                        Text("Встроенный предпросмотр для этого формата недоступен. Можно открыть файл во внешнем просмотрщике или скачать его.")
+                        TextButton(onClick = {
+                            runCatching { generatedFileStore.openWithViewer(context, previewFile!!) }
+                                .onFailure { status = it.message ?: "Не найдено приложение для просмотра этого файла" }
+                        }) { Text("Открыть в приложении") }
                     }
                 }
             },

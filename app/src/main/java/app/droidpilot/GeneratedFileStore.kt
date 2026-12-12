@@ -1,11 +1,13 @@
 package app.droidpilot
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
 
@@ -102,6 +104,23 @@ class GeneratedFileStore(context: Context) {
         val bytes = readBytes(file)
         context.contentResolver.openOutputStream(destination, "w")?.use { it.write(bytes) }
             ?: error("Unable to open destination file")
+    }
+
+    fun openWithViewer(context: Context, file: GeneratedFileRef) {
+        val previewDirectory = File(context.cacheDir, "generated_preview").apply { mkdirs() }
+        val cached = File(previewDirectory, file.fileName)
+        cached.writeBytes(readBytes(file))
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            cached
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, file.mimeType)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(
+            Intent.createChooser(viewIntent, "Открыть файл")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 
     private fun validateRef(file: GeneratedFileRef) {
