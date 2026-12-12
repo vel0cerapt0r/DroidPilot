@@ -85,9 +85,17 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         if (uri != null) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    val bytes = input.readNBytes(2_500_001)
-                    require(bytes.size <= 2_500_000) { "Файл резервной копии слишком большой" }
-                    String(bytes, Charsets.UTF_8)
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 2_500_000) { "Файл резервной копии слишком большой" }
+                        output.write(buffer, 0, count)
+                    }
+                    String(output.toByteArray(), Charsets.UTF_8)
                 } ?: error("Не удалось открыть файл")
             }.onSuccess { pendingImport = it; showImportConfirm = true }
                 .onFailure { status = "Не удалось прочитать файл: ${it.message}" }
