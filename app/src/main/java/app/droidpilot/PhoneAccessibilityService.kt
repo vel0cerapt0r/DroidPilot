@@ -74,7 +74,7 @@ class PhoneAccessibilityService : AccessibilityService() {
         listOf(node.text, node.contentDescription).forEach { value ->
             val text = value?.toString()?.trim().orEmpty()
             if (text.isNotBlank() && output.length < 8_000) {
-                if (output.isNotEmpty()) output.append('\\n')
+                if (output.isNotEmpty()) output.append(10.toChar())
                 output.append(text.take(8_000 - output.length))
             }
         }
