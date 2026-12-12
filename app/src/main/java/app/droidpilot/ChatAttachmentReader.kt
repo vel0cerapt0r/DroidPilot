@@ -138,14 +138,14 @@ object ChatAttachmentReader {
             }
             .replace(Regex("""\\par[d]?\b"""), "\n")
             .replace(Regex("""\\tab\b"""), "\t")
-            .replace(Regex("""\\u(-?\\d+)\\??""")) { match ->
+            .replace(Regex("""\\u(-?\d+)\??""")) { match ->
                 match.groupValues[1].toIntOrNull()?.let { it.toChar().toString() } ?: ""
             }
-            .replace(Regex("""\\[a-zA-Z]+-?\\d* ?"""), "")
+            .replace(Regex("""\\[a-zA-Z]+-?\d* ?"""), "")
             .replace(Regex("""\\([{}\\])"""), "$1")
             .replace(Regex("""\\[\r\n]+"""), "")
             .replace("{", "").replace("}", "")
-        return text.replace(Regex("\\n{3,}"), "\n\n").trim().take(MAX_TEXT_CHARS)
+        return text.replace(Regex("\n{3,}"), "\n\n").trim().take(MAX_TEXT_CHARS)
     }
 
     private fun mimeFromName(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
