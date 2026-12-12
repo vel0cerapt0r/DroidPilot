@@ -29,6 +29,8 @@ private enum class Section(val title: String) {
 private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
     var drawerOpen by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    LaunchedEffect(drawerOpen) { if (drawerOpen) drawerState.open() else drawerState.close() }
     val colors = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF80CBC4),
         onPrimary = androidx.compose.ui.graphics.Color(0xFF062B2A),
@@ -49,7 +51,8 @@ private fun DroidPilotApp() {
 
     MaterialTheme(colorScheme = colors) {
         ModalNavigationDrawer(
-            drawerState = rememberDrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed),
+            drawerState = drawerState,
+            onDismissRequest = { drawerOpen = false },
             gesturesEnabled = true,
             drawerContent = {
                 ModalDrawerSheet(
