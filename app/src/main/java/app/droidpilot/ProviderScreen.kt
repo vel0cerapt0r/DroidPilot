@@ -267,7 +267,9 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                 onClick = {
                     val id = modelId.trim()
                     if (id.isNotBlank()) {
-                        modelIds.addAll(ProviderModelPolicy.normalizeModelIds(modelIds.toList() + id))
+                        val merged = ProviderModelPolicy.normalizeModelIds(modelIds.toList() + id)
+                        modelIds.clear()
+                        modelIds.addAll(merged)
                         status = "Модель добавлена в список"
                     }
                 }
