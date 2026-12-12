@@ -8,7 +8,7 @@ class AudioTranscriptionClientTest {
     @Test
     fun buildsOpenAiCompatibleMultipartRequest() {
         val body = AudioTranscriptionClient.buildMultipartBody(
-            modelId = "whisper-1",
+            modelId = "whisper-1\r\nContent-Disposition: form-data; name=\"unexpected\""
             fileName = "voice note.mp3",
             mimeType = "audio/mpeg",
             fileBytes = byteArrayOf(1, 2, 3),
@@ -25,7 +25,7 @@ class AudioTranscriptionClientTest {
     @Test
     fun stripsHeaderInjectionFromUploadedFilename() {
         val body = AudioTranscriptionClient.buildMultipartBody(
-            modelId = "whisper-1",
+            modelId = "whisper-1\r\nContent-Disposition: form-data; name=\"unexpected\""
             fileName = "voice\r\nX-Evil: yes.mp3",
             mimeType = "audio/mpeg",
             fileBytes = byteArrayOf(1),
@@ -39,15 +39,15 @@ class AudioTranscriptionClientTest {
     @Test
     fun stripsControlCharactersFromModelIdBeforeWritingMultipartField() {
         val body = AudioTranscriptionClient.buildMultipartBody(
-            modelId = "whisper-1\\r\\nContent-Disposition: form-data; name=\\"unexpected\\"",
+            modelId = "whisper-1\r\nContent-Disposition: form-data; name=\"unexpected\""
             fileName = "voice.mp3",
             mimeType = "audio/mpeg",
             fileBytes = byteArrayOf(1),
             boundary = "safe-boundary"
         )
         val text = body.toString(Charsets.ISO_8859_1)
-        assertTrue(text.contains("whisper-1Content-Disposition: form-data; name=\\"unexpected\\""))
-        assertTrue(!text.contains("whisper-1\\r\\n"))
+        assertTrue(text.contains("whisper-1Content-Disposition: form-data; name=\"unexpected\""))
+        assertTrue(!text.contains("whisper-1\r\n"))
     }
 
     @Test
@@ -59,7 +59,7 @@ class AudioTranscriptionClientTest {
     @Test
     fun replacesInvalidMimeTypeBeforeWritingMultipartHeader() {
         val body = AudioTranscriptionClient.buildMultipartBody(
-            modelId = "whisper-1",
+            modelId = "whisper-1\r\nContent-Disposition: form-data; name=\"unexpected\""
             fileName = "voice.mp3",
             mimeType = "audio/mpeg\r\nX-Evil: yes",
             fileBytes = byteArrayOf(1),
@@ -107,7 +107,7 @@ class AudioTranscriptionClientTest {
             val transcript = AudioTranscriptionClient.transcribe(
                 baseUrl = "http://127.0.0.1:" + server.localPort + "/v1",
                 apiKey = "test-key",
-                modelId = "whisper-1",
+            modelId = "whisper-1\r\nContent-Disposition: form-data; name=\"unexpected\""
                 fileName = "voice.mp3",
                 mimeType = "audio/mpeg",
                 fileBytes = byteArrayOf(1, 2, 3)
