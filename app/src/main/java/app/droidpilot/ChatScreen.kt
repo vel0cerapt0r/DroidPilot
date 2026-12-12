@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +44,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
     val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -59,7 +61,6 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         }
     }
     var isSending by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
     var showCode by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf("print('Привет из DroidPilot!')\n\nfor i in range(3):\n    print(i)") }
     var codeOutput by remember { mutableStateOf<String?>(null) }
