@@ -20,7 +20,7 @@ data class ProviderConfig(
         modelId: String,
         apiFormat: String,
         transcriptionModelId: String?,
-        cloudflareAccountId: String?
+        cloudflareAccountId: String? = this.cloudflareAccountId
     ): ProviderConfig = copy(
         name = name,
         baseUrl = baseUrl,
