@@ -114,7 +114,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                             activeProvider.baseUrl,
                                             activeProvider.modelId,
                                             key,
-                                            requestMessages
+                                            requestMessages,
+                                            EmbeddedMcpRuntime(context).protocol()
                                         )
                                     }
                                 }.getOrElse {
