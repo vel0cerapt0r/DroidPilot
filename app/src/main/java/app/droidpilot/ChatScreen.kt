@@ -88,9 +88,19 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         messages.add(ChatMessage("user", text))
                         status = null
                         isSending = true
-                        val requestMessages = listOf(
-                            ChatMessage("system", "Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу.")
-                        ) + messages.takeLast(20)
+                        val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
+                        val customInstructions = InstructionComposer.compose(
+                            InstructionStore(context).list(),
+                            activePluginIds = enabledPluginIds
+                        )
+                        val systemPrompt = buildString {
+                            append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу.")
+                            if (customInstructions.isNotBlank()) {
+                                append("\\n\\nПользовательские инструкции:\\n")
+                                append(customInstructions)
+                            }
+                        }
+                        val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
