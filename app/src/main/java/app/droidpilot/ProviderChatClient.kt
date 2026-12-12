@@ -123,13 +123,7 @@ object ProviderChatClient {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                val message = when (status) {
-                    401, 403 -> "Провайдер отклонил API-ключ или доступ (HTTP $status)"
-                    404 -> "Endpoint $endpoint не найден (HTTP 404)"
-                    429 -> "Превышен лимит запросов провайдера (HTTP 429)"
-                    else -> "Ошибка провайдера HTTP $status"
-                }
-                HttpResult(false, message = message)
+                HttpResult(false, message = providerHttpErrorMessage(status, responseBody, endpoint))
             } else {
                 HttpResult(true, responseBody, "OK")
             }
@@ -139,4 +133,20 @@ object ProviderChatClient {
             connection?.disconnect()
         }
     }
+}
+
+internal fun providerHttpErrorMessage(status: Int, responseBody: String, endpoint: String? = null): String {
+    val prefix = when (status) {
+        401, 403 -> "Провайдер отклонил API-ключ или доступ (HTTP $status)"
+        404 -> "Endpoint ${endpoint ?: "API"} не найден (HTTP 404)"
+        429 -> "Превышен лимит запросов провайдера (HTTP 429)"
+        else -> "Ошибка провайдера HTTP $status"
+    }
+    val detail = runCatching {
+        val root = JsonParser.parseString(responseBody).asJsonObject
+        root.getAsJsonObject("error")?.get("message")?.takeUnless { it.isJsonNull }?.asString
+            ?: root.getAsJsonObject("error")?.get("type")?.takeUnless { it.isJsonNull }?.asString
+    }.getOrNull()?.trim()?.take(500)
+        ?: responseBody.trim().takeIf { it.isNotEmpty() && !it.startsWith("<") }?.take(300)
+    return if (detail.isNullOrBlank()) prefix else "$prefix: $detail"
 }
