@@ -22,6 +22,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -43,8 +45,13 @@ private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
 fun ChatScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
+    val historyStore = remember(context) { ChatHistoryStore(context) }
     val scope = rememberCoroutineScope()
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    var currentConversationId by remember { mutableStateOf(ChatHistoryStore.newId()) }
+    var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
+    var historyReady by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
@@ -153,6 +160,29 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         val intent = Intent(context, SandboxWorkerService::class.java)
         val bound = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         onDispose { if (bound) runCatching { context.unbindService(connection) } }
+    }
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { historyStore.list() }
+        historyItems = loaded
+        loaded.firstOrNull()?.let { latest ->
+            currentConversationId = latest.id
+            messages.addAll(latest.messages)
+        }
+        historyReady = true
+    }
+
+    LaunchedEffect(currentConversationId, messages.toList()) {
+        if (historyReady && messages.isNotEmpty()) {
+            val conversation = ChatConversation(
+                id = currentConversationId,
+                title = ChatHistoryStore.titleFor(messages),
+                updatedAt = System.currentTimeMillis(),
+                messages = messages.toList()
+            )
+            withContext(Dispatchers.IO) { historyStore.save(conversation) }
+            historyItems = withContext(Dispatchers.IO) { historyStore.list() }
+        }
     }
 
     Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -311,7 +341,16 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         IconButton(onClick = { showCode = !showCode }) {
                             Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton(onClick = { messages.clear(); status = null }) { Text("Новый чат") }
+                        IconButton(onClick = { historyItems = historyStore.list(); showHistory = true }) {
+                            Icon(Icons.Default.History, contentDescription = "История чатов")
+                        }
+                        TextButton(onClick = {
+                            currentConversationId = ChatHistoryStore.newId()
+                            messages.clear()
+                            pendingAttachments.clear()
+                            status = null
+                            input = ""
+                        }) { Text("Новый чат") }
                     }
                     FilledIconButton(
                         onClick = {
@@ -363,5 +402,56 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("История чатов") },
+            text = {
+                if (historyItems.isEmpty()) {
+                    Text("Сохранённых диалогов пока нет.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        itemsIndexed(historyItems, key = { _, item -> item.id }) { _, item ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = {
+                                        currentConversationId = item.id
+                                        messages.clear()
+                                        messages.addAll(item.messages)
+                                        status = null
+                                        showHistory = false
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(item.title, maxLines = 2)
+                                        Text("${item.messages.size} сообщений", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { historyStore.delete(item.id) }
+                                        historyItems = withContext(Dispatchers.IO) { historyStore.list() }
+                                        if (currentConversationId == item.id) {
+                                            currentConversationId = ChatHistoryStore.newId()
+                                            messages.clear()
+                                        }
+                                    }
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Удалить чат")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Закрыть") } }
+        )
     }
 }
