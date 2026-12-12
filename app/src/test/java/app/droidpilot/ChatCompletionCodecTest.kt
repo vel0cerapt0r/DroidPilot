@@ -21,6 +21,15 @@ class ChatCompletionCodecTest {
     }
 
     @Test
+    fun includesReasoningEffortOnlyWhenExplicitlySelected() {
+        val messages = listOf(ChatMessage("user", "Сложная задача"))
+        val automatic = ChatCompletionCodec.requestJson("model", messages)
+        val high = ChatCompletionCodec.requestJson("model", messages, reasoningLevel = ReasoningLevel.HIGH)
+        assertTrue(!automatic.contains("reasoning_effort"))
+        assertTrue(high.contains("\"reasoning_effort\":\"high\""))
+    }
+
+    @Test
     fun parsesAssistantMessageContent() {
         val response = """{"choices":[{"message":{"role":"assistant","content":"Здравствуйте!"}}]}"""
         assertEquals("Здравствуйте!", ChatCompletionCodec.parseAssistantText(response))
