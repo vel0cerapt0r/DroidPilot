@@ -72,6 +72,74 @@ object ChatAttachmentReader {
         }
     }
 
+    private data class VideoAudioExtraction(val attachment: ChatAttachment?, val note: String?)
+
+    private fun extractVideoAudioAttachment(context: Context, uri: Uri, fileName: String): VideoAudioExtraction {
+        val extractor = android.media.MediaExtractor()
+        val tempFile = java.io.File.createTempFile("droidpilot-video-audio-", ".m4a", context.cacheDir)
+        var muxer: android.media.MediaMuxer? = null
+        var muxerStarted = false
+        try {
+            extractor.setDataSource(context, uri, null)
+            val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
+                extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: return VideoAudioExtraction(null, "Видеофайл не содержит отдельной аудиодорожки.")
+            val format = extractor.getTrackFormat(audioTrack)
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME)
+            if (!VideoAudioPolicy.supports(mime)) {
+                return VideoAudioExtraction(null, "Аудиодорожка обнаружена, но кодек " + (mime ?: "неизвестен") + " пока не поддерживается для транскрибации. Поддерживается AAC.")
+            }
+            val declaredBufferSize = runCatching {
+                format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)
+            }.getOrDefault(1024 * 1024)
+            val buffer = ByteBuffer.allocateDirect(
+                declaredBufferSize.coerceIn(64 * 1024, AudioTranscriptionClient.MAX_AUDIO_BYTES)
+            )
+            muxer = android.media.MediaMuxer(
+                tempFile.absolutePath,
+                android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            )
+            val outputTrack = muxer.addTrack(format)
+            extractor.selectTrack(audioTrack)
+            muxer.start()
+            muxerStarted = true
+            val info = android.media.MediaCodec.BufferInfo()
+            var totalSampleBytes = 0L
+            while (true) {
+                buffer.clear()
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+                totalSampleBytes += sampleSize
+                if (!VideoAudioPolicy.withinTranscriptionLimit(totalSampleBytes)) {
+                    return VideoAudioExtraction(null, "Аудиодорожка слишком большая для одного запроса (лимит 12 МБ); видеокадры всё равно приложены.")
+                }
+                info.set(0, sampleSize, extractor.sampleTime, extractor.sampleFlags)
+                muxer.writeSampleData(outputTrack, buffer, info)
+                if (!extractor.advance()) break
+            }
+            muxer.stop()
+            muxerStarted = false
+            muxer.release()
+            muxer = null
+            if (!VideoAudioPolicy.withinTranscriptionLimit(tempFile.length())) {
+                return VideoAudioExtraction(null, "Не удалось подготовить аудиодорожку в пределах лимита 12 МБ.")
+            }
+            val audioBytes = tempFile.readBytes()
+            return VideoAudioExtraction(
+                ChatAttachment(fileName + " — аудиодорожка", "audio/mp4",
+                    dataBase64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP)),
+                null
+            )
+        } catch (error: Exception) {
+            return VideoAudioExtraction(null, "Не удалось извлечь аудиодорожку из видео: " + (error.message ?: "формат не поддерживается"))
+        } finally {
+            if (muxerStarted) runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+            tempFile.delete()
+        }
+    }
+
     private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi")
     private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "opus", "amr")
 
@@ -83,13 +151,19 @@ object ChatAttachmentReader {
                 ?.toLongOrNull() ?: error("Не удалось определить длительность видео")
             val timestamps = VideoFramePolicy.timestamps(durationMs)
             require(timestamps.isNotEmpty()) { "Видео пустое или не поддерживается" }
+            val audio = extractVideoAudioAttachment(context, uri, fileName)
             val result = mutableListOf(
                 ChatAttachment(
                     "$fileName — информация",
                     "text/plain",
-                    extractedText = "Видео: $fileName\nДлительность: ${formatVideoTimestamp(durationMs)}\nИзвлечено ключевых кадров: ${timestamps.size}. Видеоряд представлен кадрами с временными отметками."
+                    extractedText = buildString {
+                        append("Видео: " + fileName + "\nДлительность: " + formatVideoTimestamp(durationMs) + "\nИзвлечено ключевых кадров: " + timestamps.size + ". Видеоряд представлен кадрами с временными отметками.")
+                        audio.note?.let { append("\n" + it) }
+                        if (audio.attachment != null) append("\nАудиодорожка AAC подготовлена для распознавания речи.")
+                    }
                 )
             )
+            audio.attachment?.let { result += it }
             timestamps.forEachIndexed { index, timestampMs ->
                 val original = retriever.getFrameAtTime(timestampMs * 1_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: return@forEachIndexed

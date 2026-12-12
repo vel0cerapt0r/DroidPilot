@@ -59,10 +59,11 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         emptyList()
                     }
                     if (attachments.isNotEmpty()) {
-                        val prepared = try {
-                            withContext(Dispatchers.IO) {
-                                attachments.map { attachment ->
-                                    if (attachment.mimeType.startsWith("audio/") && attachment.dataBase64 != null) {
+                        val (prepared, transcriptionError) = withContext(Dispatchers.IO) {
+                            var errorMessage: String? = null
+                            val processed = attachments.map { attachment ->
+                                if (attachment.mimeType.startsWith("audio/") && attachment.dataBase64 != null) {
+                                    runCatching {
                                         val provider = store.defaultProvider()
                                             ?: error("Для транскрибации сначала выберите провайдера")
                                         require(provider.apiFormat == ProviderApiFormat.OPENAI) {
@@ -79,15 +80,20 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                         )
                                         attachment.copy(
                                             dataBase64 = null,
-                                            extractedText = "Транскрипция аудио (${attachment.fileName}):\n$transcript"
+                                            extractedText = "Транскрипция аудио (" + attachment.fileName + "):\n" + transcript
                                         )
-                                    } else attachment
-                                }
+                                    }.getOrElse { error ->
+                                        errorMessage = error.message ?: "Не удалось обработать аудио"
+                                        attachment.copy(
+                                            dataBase64 = null,
+                                            extractedText = "Аудио (" + attachment.fileName + ") не распознано: " + errorMessage
+                                        )
+                                    }
+                                } else attachment
                             }
-                        } catch (error: Exception) {
-                            status = error.message ?: "Не удалось обработать аудио"
-                            emptyList()
+                            processed to errorMessage
                         }
+                        transcriptionError?.let { status = it }
                         val available = (10 - pendingAttachments.size).coerceAtLeast(0)
                         var remainingBytes = (MAX_PENDING_ATTACHMENT_BYTES - pendingAttachments.sumOf { it.payloadSizeBytes() }).coerceAtLeast(0L)
                         val accepted = prepared.filter { attachment ->
