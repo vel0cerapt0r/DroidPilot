@@ -85,7 +85,7 @@ object ChatAttachmentReader {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } ?: error("Не удалось прочитать изображение. Попробуйте сохранить его в JPEG или PNG.")
         val ocrText = runCatching { OcrEngine.recognize(context, bitmap) }
-            .getOrNull()?.takeIf { OcrTextProcessor.isUseful(it) }
+            .getOrNull()?.take(MAX_TEXT_CHARS)?.takeIf { OcrTextProcessor.isUseful(it) }
         val format = if (sourceMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         val outputMime = if (format == Bitmap.CompressFormat.PNG) "image/png" else "image/jpeg"
         val output = ByteArrayOutputStream()
