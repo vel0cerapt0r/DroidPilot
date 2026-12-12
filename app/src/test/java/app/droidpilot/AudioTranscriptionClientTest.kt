@@ -55,4 +55,59 @@ class AudioTranscriptionClientTest {
         assertTrue(!text.contains("X-Evil: yes"))
     }
 
+
+    @Test
+    fun sendsMultipartRequestAndParsesTranscriptFromLocalProvider() {
+        val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 5_000
+        val captured = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val worker = kotlin.concurrent.thread(start = true) {
+            server.accept().use { socket ->
+                socket.soTimeout = 5_000
+                val input = socket.getInputStream()
+                val headerBytes = java.io.ByteArrayOutputStream()
+                var tail = ""
+                while (!tail.endsWith("\r\n\r\n")) {
+                    val next = input.read()
+                    check(next >= 0) { "Request ended before headers were complete" }
+                    headerBytes.write(next)
+                    tail = (tail + next.toChar()).takeLast(4)
+                }
+                val headers = headerBytes.toString(Charsets.ISO_8859_1.name())
+                val length = Regex("(?im)^Content-Length:\\s*(\\d+)").find(headers)
+                    ?.groupValues?.get(1)?.toInt() ?: error("Missing Content-Length")
+                val requestBody = input.readNBytes(length)
+                captured.set(headers + requestBody.toString(Charsets.ISO_8859_1))
+                val response = """{"text":"Привет, мир"}""".toByteArray(Charsets.UTF_8)
+                val responseHeaders = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                    response.size + "\r\nConnection: close\r\n\r\n"
+                socket.getOutputStream().apply {
+                    write(responseHeaders.toByteArray(Charsets.ISO_8859_1))
+                    write(response)
+                    flush()
+                }
+            }
+        }
+        try {
+            val transcript = AudioTranscriptionClient.transcribe(
+                baseUrl = "http://127.0.0.1:" + server.localPort + "/v1",
+                apiKey = "test-key",
+                modelId = "whisper-1",
+                fileName = "voice.mp3",
+                mimeType = "audio/mpeg",
+                fileBytes = byteArrayOf(1, 2, 3)
+            )
+            assertEquals("Привет, мир", transcript)
+            val request = captured.get().orEmpty()
+            assertTrue(request.contains("Authorization: Bearer test-key"))
+            assertTrue(request.contains("name=\"model\""))
+            assertTrue(request.contains("whisper-1"))
+            assertTrue(request.contains("filename=\"voice.mp3\""))
+            assertTrue(request.contains("Content-Type: audio/mpeg"))
+        } finally {
+            server.close()
+            worker.join(5_000)
+        }
+    }
+
 }
