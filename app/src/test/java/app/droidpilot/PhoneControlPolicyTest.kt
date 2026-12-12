@@ -21,6 +21,13 @@ class PhoneControlPolicyTest {
     }
 
     @Test
+    fun screenReadCanBeEnabledSeparatelyFromPhoneActions() {
+        val settings = PhoneControlSettings(mcpEnabled = true, allowScreenRead = true)
+        assertTrue(PhoneControlPolicy.isAllowed(settings, PhoneAction.READ_SCREEN))
+        assertFalse(PhoneControlPolicy.isAllowed(settings, PhoneAction.TAP))
+    }
+
+    @Test
     fun actionRequiresItsOwnPermissionToggle() {
         val settings = PhoneControlSettings(mcpEnabled = true, allowGestures = true)
         assertTrue(PhoneControlPolicy.isAllowed(settings, PhoneAction.TAP))
