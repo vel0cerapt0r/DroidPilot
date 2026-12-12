@@ -33,6 +33,14 @@ class ProviderModelPolicyTest {
     }
 
     @Test
+    fun parsesOpenAiCompatibleModelList() {
+        assertEquals(
+            listOf("model-a", "model-b"),
+            ProviderModelDiscovery.parseModelIds("""{"data":[{"id":"model-a"},{"id":"model-b"},{"object":"model"}]}""")
+        )
+    }
+
+    @Test
     fun imageEndpointsAreDerivedFromProviderBaseUrl() {
         assertEquals(
             "https://api.example.com/v1/images/generations",
