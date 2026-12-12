@@ -135,11 +135,11 @@ object ChatAttachmentReader {
                 if (!entry.isDirectory) {
                     val remaining = MAX_ARCHIVE_TEXT_BYTES - totalBytes
                     require(remaining > 0) { "Распакованный архив превышает безопасный лимит 4 МБ" }
-                    val extracted = readLimited(zip, minOf(MAX_ARCHIVE_ENTRY_BYTES, remaining))
+                    val relevant = isRelevantEntry(entry.name, extension)
+                    val entryLimit = if (relevant) minOf(MAX_ARCHIVE_ENTRY_BYTES, remaining) else remaining
+                    val extracted = readLimited(zip, entryLimit)
                     totalBytes += extracted.size
-                    if (isRelevantEntry(entry.name, extension)) {
-                        selected[entry.name] = extracted.toString(Charsets.UTF_8)
-                    }
+                    if (relevant) selected[entry.name] = extracted.toString(Charsets.UTF_8)
                 }
                 zip.closeEntry()
             }
