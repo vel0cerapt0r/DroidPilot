@@ -204,7 +204,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                     if (key.isNullOrBlank()) {
                                         ProviderConnectionResult(false, null, "Для провайдера не найден API-ключ")
                                     } else {
-                                        ProviderConnectionTester.test(provider.baseUrl, key)
+                                        ProviderConnectionTester.test(provider.baseUrl, key, provider.apiFormat)
                                     }
                                 }.getOrElse {
                                     ProviderConnectionResult(false, null, "Не удалось прочитать сохранённый ключ")
@@ -229,7 +229,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
         }
         Text(
-            "Проверка использует endpoint /models. Некоторые провайдеры могут не поддерживать его.",
+            "Проверка использует endpoint /models. У некоторых провайдеров список моделей может быть недоступен.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
