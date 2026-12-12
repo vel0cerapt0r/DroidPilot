@@ -284,13 +284,13 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                         runCatching {
                                             val searchEvidence = if (WebSearchClient.shouldSearchAutomatically(text)) {
                                                 runCatching { WebSearchClient.search(text) }.fold(
-                                                    onSuccess = { "Автоматический веб-поиск выполнен. Используй только подтверждённые сведения и приводи URL источников.\\n$it" },
+                                                    onSuccess = { "Автоматический веб-поиск выполнен. Используй только подтверждённые сведения и приводи URL источников.\n$it" },
                                                     onFailure = { "Автоматический веб-поиск не удался: ${it.message ?: "ошибка сети"}. Не утверждай, что сведения актуальны или проверены; сообщи пользователю, что поиск недоступен." }
                                                 )
                                             } else null
                                             val requestMessages = buildList {
                                                 add(ChatMessage("system", systemPrompt))
-                                                searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\\n$it")) }
+                                                searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\n$it")) }
                                                 addAll(recentMessages)
                                             }
                                             val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
