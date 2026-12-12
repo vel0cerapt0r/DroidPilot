@@ -53,6 +53,8 @@ object ChatAttachmentReader {
         require(bytes.isNotEmpty()) { "Файл $name пуст" }
 
         return when {
+            mime.startsWith("audio/") || extension in AUDIO_EXTENSIONS ->
+                listOf(ChatAttachment(name, mime, dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)))
             mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp") -> {
                 val normalized = normalizeImage(context, bytes, mime)
                 listOf(ChatAttachment(name, normalized.mimeType, dataBase64 = Base64.encodeToString(normalized.bytes, Base64.NO_WRAP), extractedText = normalized.ocrText))
@@ -69,6 +71,7 @@ object ChatAttachmentReader {
     }
 
     private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi")
+    private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "wav", "ogg", "oga", "flac", "aac", "opus", "amr")
 
     private fun extractVideoAttachments(context: Context, uri: Uri, fileName: String): List<ChatAttachment> {
         val retriever = android.media.MediaMetadataRetriever()
@@ -280,6 +283,14 @@ object ChatAttachmentReader {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "ogg", "oga" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "aac" -> "audio/aac"
+        "opus" -> "audio/opus"
+        "amr" -> "audio/amr"
         "pdf" -> "application/pdf"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
