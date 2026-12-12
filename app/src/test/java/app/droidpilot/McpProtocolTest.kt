@@ -40,6 +40,16 @@ class McpProtocolTest {
     }
 
     @Test
+    fun openAiDefinitionsExposeRegisteredMcpFunctions() {
+        val protocol = McpProtocol(listOf(
+            McpTool("phone.status", "Get status", JsonObject().apply { addProperty("type", "object") }, { "ready" })
+        ))
+        val function = protocol.openAiToolDefinitions().single().getAsJsonObject("function")
+        assertEquals("phone.status", function.get("name").asString)
+        assertTrue(function.has("parameters"))
+    }
+
+    @Test
     fun unknownToolReturnsToolError() {
         val protocol = McpProtocol()
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
