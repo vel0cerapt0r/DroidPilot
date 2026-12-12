@@ -3,6 +3,7 @@ package app.droidpilot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
 
 class WebSearchClientTest {
     @Test
@@ -18,6 +19,13 @@ class WebSearchClientTest {
         assertEquals("Fresh result", results[0].title)
         assertEquals("https://example.com/article", results[0].url)
         assertEquals("A current fact from the page.", results[0].snippet)
+    }
+
+    @Test
+    fun rejectsPrivateResolvedAddresses() {
+        assertTrue(!WebSearchClient.isPublicAddress(InetAddress.getByName("127.0.0.1")))
+        assertTrue(!WebSearchClient.isPublicAddress(InetAddress.getByName("192.168.1.1")))
+        assertTrue(WebSearchClient.isPublicAddress(InetAddress.getByName("8.8.8.8")))
     }
 
     @Test
