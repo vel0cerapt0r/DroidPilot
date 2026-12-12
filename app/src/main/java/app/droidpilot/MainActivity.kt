@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,7 +28,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Section(val title: String) {
     CHAT("Чат"), DEVICE("Телефон"), FILES("Файлы"), PLUGINS("Плагины"),
-    INSTRUCTIONS("Инструкции"), SETTINGS("Модели"), SANDBOX("Код")
+    INSTRUCTIONS("Инструкции"), SETTINGS("Модели"), SANDBOX("Код"), PHONE_SETTINGS("Доступ")
 }
 
 @Composable
@@ -46,6 +47,7 @@ private fun DroidPilotApp() {
                             Section.INSTRUCTIONS -> Icons.Default.Description
                             Section.SETTINGS -> Icons.Default.Tune
                             Section.SANDBOX -> Icons.Default.Code
+                            Section.PHONE_SETTINGS -> Icons.Default.Settings
                         }
                         NavigationBarItem(
                             selected = section == item,
@@ -59,12 +61,13 @@ private fun DroidPilotApp() {
         ) { padding ->
             when (section) {
                 Section.CHAT -> ChatScreen(Modifier.padding(padding))
-                Section.DEVICE -> PlaceholderScreen("Управление телефоном", "Здесь появятся просмотр экрана и действия через специальные возможности.", Modifier.padding(padding))
+                Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
                 Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
                 Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
                 Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                 Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
                 Section.SANDBOX -> SandboxScreen(Modifier.padding(padding))
+                Section.PHONE_SETTINGS -> PhoneControlSettingsScreen(Modifier.padding(padding))
             }
         }
     }
