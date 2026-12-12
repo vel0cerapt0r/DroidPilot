@@ -13,7 +13,8 @@ class ProviderConfigEditingTest {
             id = "provider-123",
             enabled = false,
             apiFormat = ProviderApiFormat.ANTHROPIC,
-            transcriptionModelId = "old-transcriber"
+            transcriptionModelId = "old-transcriber",
+            cloudflareAccountId = "0123456789abcdef0123456789abcdef"
         )
 
         val updated = existing.withFormValues(
@@ -31,5 +32,6 @@ class ProviderConfigEditingTest {
         assertEquals("new-model", updated.modelId)
         assertEquals(ProviderApiFormat.OPENAI, updated.apiFormat)
         assertEquals("whisper-1", updated.transcriptionModelId)
+        assertEquals("0123456789abcdef0123456789abcdef", updated.cloudflareAccountId)
     }
 }
