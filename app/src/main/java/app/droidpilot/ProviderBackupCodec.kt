@@ -27,7 +27,6 @@ object ProviderBackupCodec {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val KDF = "PBKDF2WithHmacSHA256"
     private const val MAX_BACKUP_CHARS = 2_500_000
-    private const val MAX_PROVIDERS = 100
 
     fun encode(
         providers: List<ProviderBackupEntry>,
@@ -45,6 +44,7 @@ object ProviderBackupCodec {
                         addProperty("name", config.name)
                         addProperty("baseUrl", config.baseUrl)
                         addProperty("modelId", config.modelId)
+                        add("modelIds", JsonArray().apply { ProviderModelPolicy.normalizeModelIds(config.modelIds + config.modelId).forEach(::add) })
                         addProperty("enabled", config.enabled)
                         addProperty("apiFormat", config.apiFormat)
                         addNullableProperty("transcriptionModelId", config.transcriptionModelId)
@@ -96,7 +96,6 @@ object ProviderBackupCodec {
             .getOrElse { throw IllegalArgumentException("Wrong password or damaged backup", it) }
         val root = JsonParser.parseString(String(payload, Charsets.UTF_8)).asJsonObject
         val array = root.getAsJsonArray("providers")
-        require(array.size() <= MAX_PROVIDERS) { "Too many providers in backup" }
         val entries = array.map { element ->
             val item = element.asJsonObject
             val apiFormat = item.string("apiFormat", ProviderApiFormat.OPENAI)
@@ -112,7 +111,12 @@ object ProviderBackupCodec {
                 apiFormat = apiFormat,
                 transcriptionModelId = item.nullableString("transcriptionModelId")
                     ?.takeIf { it.isNotBlank() },
-                cloudflareAccountId = item.nullableString("cloudflareAccountId")?.takeIf { it.isNotBlank() }
+                cloudflareAccountId = item.nullableString("cloudflareAccountId")?.takeIf { it.isNotBlank() },
+                modelIds = if (item.has("modelIds") && item.get("modelIds").isJsonArray) {
+                    ProviderModelPolicy.normalizeModelIds(item.getAsJsonArray("modelIds").mapNotNull { element ->
+                        element.takeUnless { it.isJsonNull }?.asString
+                    } + item.requiredString("modelId"))
+                } else listOf(item.requiredString("modelId"))
             )
             ProviderBackupEntry(config, item.nullableString("apiKey")?.takeIf { it.isNotBlank() })
         }
@@ -123,7 +127,6 @@ object ProviderBackupCodec {
     }
 
     private fun validateEntries(entries: List<ProviderBackupEntry>, defaultProviderId: String?) {
-        require(entries.size <= MAX_PROVIDERS) { "Too many providers" }
         val ids = entries.map { it.config.id }
         require(ids.all { it.isNotBlank() } && ids.toSet().size == ids.size) {
             "Provider IDs must be unique and non-empty"
