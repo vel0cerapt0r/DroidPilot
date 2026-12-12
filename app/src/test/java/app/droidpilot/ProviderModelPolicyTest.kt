@@ -41,6 +41,18 @@ class ProviderModelPolicyTest {
     }
 
     @Test
+    fun providerConfigKeepsSeveralModelsAndUsesLegacyModelAsDefault() {
+        val config = ProviderConfig(
+            name = "Test",
+            baseUrl = "https://api.example.com/v1",
+            modelId = "model-default",
+            modelIds = listOf("model-default", "model-image", "model-fast")
+        )
+        assertEquals("model-default", config.modelId)
+        assertEquals(listOf("model-default", "model-image", "model-fast"), config.modelIds)
+    }
+
+    @Test
     fun imageEndpointsAreDerivedFromProviderBaseUrl() {
         assertEquals(
             "https://api.example.com/v1/images/generations",
