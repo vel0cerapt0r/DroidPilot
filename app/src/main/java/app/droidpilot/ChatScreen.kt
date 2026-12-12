@@ -569,6 +569,42 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
                             enabled = !isSending
                         ) { Text("Новый чат") }
                     }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                                Text(provider?.name ?: "Провайдер", maxLines = 1)
+                            }
+                            DropdownMenu(expanded = providerMenuExpanded, onDismissRequest = { providerMenuExpanded = false }) {
+                                configuredProviders.filter { it.enabled }.forEach { item ->
+                                    DropdownMenuItem(text = { Text(item.name) }, onClick = {
+                                        activeProviderId = item.id
+                                        activeModelId = ProviderModelPolicy.resolveSelection(item.modelIds, item.modelId).orEmpty()
+                                        store.setDefaultProvider(item.id)
+                                        providerMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(
+                                onClick = { chatModelMenuExpanded = true },
+                                enabled = provider != null && provider.modelIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 5.dp)
+                            ) { Text(activeModelId.ifBlank { "Модель" }, maxLines = 1) }
+                            DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
+                                provider?.modelIds?.forEach { model ->
+                                    DropdownMenuItem(text = { Text(model) }, onClick = {
+                                        activeModelId = model
+                                        val updated = provider.copy(modelId = model)
+                                        store.saveProvider(updated)
+                                        val index = configuredProviders.indexOfFirst { it.id == updated.id }
+                                        if (index >= 0) configuredProviders[index] = updated
+                                        chatModelMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                    }
                     FilledIconButton(
                         onClick = {
                             val text = input.trim()
@@ -635,6 +671,36 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
             }
         }
 
+    }
+
+    if (showTaskPreview) {
+        val taskFiles = messages.flatMap { it.generatedFiles }.distinctBy { it.id }.asReversed()
+        AlertDialog(
+            onDismissRequest = { showTaskPreview = false },
+            title = { Text("Результаты задачи") },
+            text = {
+                if (taskFiles.isEmpty()) Text("Созданных файлов пока нет.")
+                else LazyColumn(modifier = Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(taskFiles) { _, file ->
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(file.fileName, style = MaterialTheme.typography.bodyMedium)
+                                Text("${file.mimeType} · ${file.sizeBytes / 1024} КБ", style = MaterialTheme.typography.labelSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { previewFile = file; showTaskPreview = false }) { Text("Просмотр") }
+                                    TextButton(onClick = {
+                                        pendingDownload = file
+                                        val initialUri = AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)
+                                        downloadLauncher.launch(WorkspaceDownloadRequest(file.fileName, file.mimeType, initialUri))
+                                    }) { Text("Скачать") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTaskPreview = false }) { Text("Закрыть") } }
+        )
     }
 
     if (showHistory) {
