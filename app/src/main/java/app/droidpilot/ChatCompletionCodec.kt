@@ -1,17 +1,35 @@
 package app.droidpilot
 
+import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.google.gson.Gson
+
+data class ChatToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String
+)
+
+data class ChatAssistantTurn(
+    val content: String?,
+    val toolCalls: List<ChatToolCall>
+)
 
 data class ChatMessage(
     val role: String,
-    val content: String
+    val content: String,
+    val toolCallId: String? = null,
+    val toolCalls: List<ChatToolCall> = emptyList(),
+    val name: String? = null
 )
 
 object ChatCompletionCodec {
-    fun requestJson(modelId: String, messages: List<ChatMessage>): String {
+    fun requestJson(
+        modelId: String,
+        messages: List<ChatMessage>,
+        tools: List<JsonObject> = emptyList()
+    ): String {
         require(modelId.isNotBlank()) { "Model ID is required" }
         require(messages.isNotEmpty()) { "At least one message is required" }
 
@@ -23,11 +41,52 @@ object ChatCompletionCodec {
                     add(JsonObject().apply {
                         addProperty("role", message.role)
                         addProperty("content", message.content)
+                        message.toolCallId?.let { addProperty("tool_call_id", it) }
+                        message.name?.let { addProperty("name", it) }
+                        if (message.toolCalls.isNotEmpty()) {
+                            add("tool_calls", JsonArray().apply {
+                                message.toolCalls.forEach { call ->
+                                    add(JsonObject().apply {
+                                        addProperty("id", call.id)
+                                        addProperty("type", "function")
+                                        add("function", JsonObject().apply {
+                                            addProperty("name", call.name)
+                                            addProperty("arguments", call.arguments)
+                                        })
+                                    })
+                                }
+                            })
+                        }
                     })
                 }
             })
+            if (tools.isNotEmpty()) {
+                add("tools", JsonArray().apply { tools.forEach { add(it) } })
+                addProperty("tool_choice", "auto")
+            }
         }
         return Gson().toJson(root)
+    }
+
+    fun parseAssistantTurn(responseBody: String): ChatAssistantTurn {
+        val message = JsonParser.parseString(responseBody).asJsonObject
+            .getAsJsonArray("choices")
+            ?.firstOrNull()
+            ?.asJsonObject
+            ?.getAsJsonObject("message")
+            ?: throw IllegalArgumentException("Provider response contains no assistant message")
+        val content = message.get("content")?.takeUnless { it.isJsonNull }?.asString
+        val calls = message.getAsJsonArray("tool_calls")?.mapNotNull { item ->
+            runCatching {
+                val function = item.asJsonObject.getAsJsonObject("function")
+                ChatToolCall(
+                    item.asJsonObject.get("id").asString,
+                    function.get("name").asString,
+                    function.get("arguments").asString
+                )
+            }.getOrNull()
+        }.orEmpty()
+        return ChatAssistantTurn(content, calls)
     }
 
     fun parseAssistantText(responseBody: String): String =
@@ -35,14 +94,6 @@ object ChatCompletionCodec {
             ?: throw IllegalArgumentException("Provider response contains no assistant message")
 
     fun parseAssistantTextOrNull(responseBody: String): String? = runCatching {
-        val root = JsonParser.parseString(responseBody).asJsonObject
-        root.getAsJsonArray("choices")
-            ?.firstOrNull()
-            ?.asJsonObject
-            ?.getAsJsonObject("message")
-            ?.get("content")
-            ?.takeUnless { it.isJsonNull }
-            ?.asString
-            ?.takeIf { it.isNotBlank() }
+        parseAssistantTurn(responseBody).content?.takeIf { it.isNotBlank() }
     }.getOrNull()
 }
