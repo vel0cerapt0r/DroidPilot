@@ -22,7 +22,8 @@ class PluginStore(context: Context) {
                 requestedPermissions = item.optJSONArray("permissions").toStringSet().mapNotNull { value ->
                     runCatching { PluginPermission.valueOf(value) }.getOrNull()
                 }.toSet(),
-                enabled = item.optBoolean("enabled", true)
+                enabled = item.optBoolean("enabled", true),
+                integration = item.optString("integration").takeIf { it.isNotBlank() }?.let { runCatching { PluginIntegration.valueOf(it) }.getOrNull() }
             )
         }
     }.getOrDefault(emptyList())
@@ -51,6 +52,7 @@ class PluginStore(context: Context) {
                 put("endpoint", plugin.endpoint)
                 put("permissions", JSONArray(plugin.requestedPermissions.map { it.name }))
                 put("enabled", plugin.enabled)
+                put("integration", plugin.integration?.name)
             })
         }
         check(prefs.edit().putString("installed", array.toString()).commit())
