@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -40,6 +43,21 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var input by remember { mutableStateOf("") }
+    val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                uris.forEach { uri ->
+                    runCatching { withContext(Dispatchers.IO) { ChatAttachmentReader.read(context, uri) } }
+                        .onSuccess { attachment ->
+                            if (pendingAttachments.size < 10) pendingAttachments.add(attachment)
+                            else status = "Можно прикрепить не более 10 файлов"
+                        }
+                        .onFailure { status = it.message ?: "Не удалось добавить файл" }
+                }
+            }
+        }
+    }
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showCode by remember { mutableStateOf(false) }
@@ -127,7 +145,10 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         Column(Modifier.padding(13.dp)) {
                             Text(if (isUser) "Вы" else "DroidPilot", style = MaterialTheme.typography.labelSmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.tertiary)
                             Spacer(Modifier.height(4.dp))
-                            Text(message.content, style = MaterialTheme.typography.bodyMedium, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            if (message.content.isNotBlank()) Text(message.content, style = MaterialTheme.typography.bodyMedium, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            message.attachments.forEach { attachment ->
+                                Text("📎 ${attachment.fileName}", style = MaterialTheme.typography.bodySmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -209,6 +230,18 @@ fun ChatScreen(modifier: Modifier = Modifier) {
             tonalElevation = 3.dp
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                if (pendingAttachments.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        pendingAttachments.forEachIndexed { index, attachment ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("📎 ${attachment.fileName}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                IconButton(onClick = { pendingAttachments.removeAt(index) }, enabled = !isSending, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Убрать ${attachment.fileName}", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
@@ -221,6 +254,9 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row {
+                        IconButton(onClick = { attachmentPicker.launch(arrayOf("*/*")) }, enabled = !isSending) {
+                            Icon(Icons.Default.AttachFile, contentDescription = "Прикрепить файл")
+                        }
                         IconButton(onClick = { showCode = !showCode }) {
                             Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -229,9 +265,10 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     FilledIconButton(
                         onClick = {
                             val text = input.trim()
-                            if (text.isNotEmpty() && !isSending) {
+                            if ((text.isNotEmpty() || pendingAttachments.isNotEmpty()) && !isSending) {
                                 input = ""
-                                messages.add(ChatMessage("user", text))
+                                messages.add(ChatMessage("user", text, attachments = pendingAttachments.toList()))
+                                pendingAttachments.clear()
                                 status = null
                                 isSending = true
                                 val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
@@ -256,7 +293,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                 }
                             }
                         },
-                        enabled = input.isNotBlank() && !isSending
+                        enabled = (input.isNotBlank() || pendingAttachments.isNotEmpty()) && !isSending
                     ) {
                         if (isSending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Default.Send, contentDescription = "Отправить")
