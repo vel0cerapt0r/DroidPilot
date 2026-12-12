@@ -8,7 +8,9 @@ import com.google.gson.JsonObject
 class EmbeddedMcpRuntime(private val context: Context) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
-    fun protocol(): McpProtocol = McpProtocol(listOf(
+    fun protocol(): McpProtocol {
+        if (!settingsStore.read().mcpEnabled) return McpProtocol()
+        return McpProtocol(listOf(
         McpTool(
             "phone.status",
             "Read DroidPilot phone-control status and granted capabilities.",
@@ -83,6 +85,7 @@ class EmbeddedMcpRuntime(private val context: Context) {
             "Back action dispatched"
         }
     ))
+    }
 
     private fun requireAllowed(action: PhoneAction) {
         val settings = settingsStore.read()
