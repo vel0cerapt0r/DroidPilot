@@ -13,7 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores non-secret provider metadata in private app preferences and API keys
+ * Stores provider metadata in private app preferences and API keys
  * encrypted with an AES/GCM key held by Android Keystore.
  */
 class ProviderStore(context: Context) {
@@ -25,15 +25,20 @@ class ProviderStore(context: Context) {
             val array = JSONArray(raw)
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
+                val modelId = item.getString("modelId")
+                val storedModels = item.optJSONArray("modelIds")
+                val modelIds = if (storedModels == null) listOf(modelId) else
+                    (0 until storedModels.length()).mapNotNull { storedModels.optString(it).takeIf(String::isNotBlank) }
                 ProviderConfig(
                     id = item.getString("id"),
                     name = item.getString("name"),
                     baseUrl = item.getString("baseUrl"),
-                    modelId = item.getString("modelId"),
+                    modelId = modelId,
                     enabled = item.optBoolean("enabled", true),
                     apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI),
                     transcriptionModelId = item.optString("transcriptionModelId").takeIf { it.isNotBlank() },
-                    cloudflareAccountId = item.optString("cloudflareAccountId").takeIf { it.isNotBlank() }
+                    cloudflareAccountId = item.optString("cloudflareAccountId").takeIf { it.isNotBlank() },
+                    modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId)
                 )
             }
         }.getOrDefault(emptyList())
@@ -41,26 +46,15 @@ class ProviderStore(context: Context) {
 
     /** A null or blank key preserves an existing key; use deleteProvider to remove it. */
     fun saveProvider(config: ProviderConfig, apiKey: String? = null) {
-        val providers = listProviders().filterNot { it.id == config.id } + config
+        val providers = listProviders().filterNot { it.id == config.id } + config.copy(
+            modelIds = ProviderModelPolicy.normalizeModelIds(config.modelIds + config.modelId)
+        )
         val array = JSONArray()
-        providers.forEach { provider ->
-            array.put(JSONObject().apply {
-                put("id", provider.id)
-                put("name", provider.name)
-                put("baseUrl", provider.baseUrl)
-                put("modelId", provider.modelId)
-                put("enabled", provider.enabled)
-                put("apiFormat", provider.apiFormat)
-                put("transcriptionModelId", provider.transcriptionModelId)
-                put("cloudflareAccountId", provider.cloudflareAccountId)
-            })
-        }
+        providers.forEach { provider -> array.put(providerJson(provider)) }
         val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let(::encrypt)
         val editor = preferences.edit().putString(PROVIDERS, array.toString())
         if (encryptedKey != null) editor.putString(KEY_PREFIX + config.id, encryptedKey)
-        check(editor.commit()) {
-            "Unable to save provider settings and encrypted API key"
-        }
+        check(editor.commit()) { "Unable to save provider settings and encrypted API key" }
     }
 
     fun readApiKey(providerId: String): String? {
@@ -69,9 +63,7 @@ class ProviderStore(context: Context) {
     }
 
     fun exportBackup(password: String): String {
-        val entries = listProviders().map { provider ->
-            ProviderBackupEntry(provider, readApiKey(provider.id))
-        }
+        val entries = listProviders().map { provider -> ProviderBackupEntry(provider, readApiKey(provider.id)) }
         return ProviderBackupCodec.encode(entries, defaultProviderId(), password)
     }
 
@@ -82,22 +74,9 @@ class ProviderStore(context: Context) {
             entry.apiKey?.let { (KEY_PREFIX + entry.config.id) to encrypt(it) }
         }
         val providersJson = JSONArray().apply {
-            backup.providers.forEach { entry ->
-                val provider = entry.config
-                put(JSONObject().apply {
-                    put("id", provider.id)
-                    put("name", provider.name)
-                    put("baseUrl", provider.baseUrl)
-                    put("modelId", provider.modelId)
-                    put("enabled", provider.enabled)
-                    put("apiFormat", provider.apiFormat)
-                    put("transcriptionModelId", provider.transcriptionModelId)
-                put("cloudflareAccountId", provider.cloudflareAccountId)
-                })
-            }
+            backup.providers.forEach { entry -> put(providerJson(entry.config)) }
         }
-        val editor = preferences.edit().clear()
-            .putString(PROVIDERS, providersJson.toString())
+        val editor = preferences.edit().clear().putString(PROVIDERS, providersJson.toString())
         backup.defaultProviderId?.let { editor.putString(DEFAULT_PROVIDER, it) }
         encryptedKeys.forEach { (key, value) -> editor.putString(key, value) }
         check(editor.commit()) { "Unable to import provider backup" }
@@ -118,18 +97,7 @@ class ProviderStore(context: Context) {
     fun deleteProvider(providerId: String) {
         val providers = listProviders().filterNot { it.id == providerId }
         val array = JSONArray()
-        providers.forEach { provider ->
-            array.put(JSONObject().apply {
-                put("id", provider.id)
-                put("name", provider.name)
-                put("baseUrl", provider.baseUrl)
-                put("modelId", provider.modelId)
-                put("enabled", provider.enabled)
-                put("apiFormat", provider.apiFormat)
-                put("transcriptionModelId", provider.transcriptionModelId)
-                put("cloudflareAccountId", provider.cloudflareAccountId)
-            })
-        }
+        providers.forEach { array.put(providerJson(it)) }
         preferences.edit()
             .putString(PROVIDERS, array.toString())
             .remove(KEY_PREFIX + providerId)
@@ -137,12 +105,23 @@ class ProviderStore(context: Context) {
         if (defaultProviderId() == providerId) setDefaultProvider(null)
     }
 
+    private fun providerJson(provider: ProviderConfig) = JSONObject().apply {
+        put("id", provider.id)
+        put("name", provider.name)
+        put("baseUrl", provider.baseUrl)
+        put("modelId", provider.modelId)
+        put("modelIds", JSONArray(ProviderModelPolicy.normalizeModelIds(provider.modelIds + provider.modelId)))
+        put("enabled", provider.enabled)
+        put("apiFormat", provider.apiFormat)
+        put("transcriptionModelId", provider.transcriptionModelId)
+        put("cloudflareAccountId", provider.cloudflareAccountId)
+    }
+
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        val combined = cipher.iv + encrypted
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
     private fun decrypt(value: String): String {
@@ -158,7 +137,6 @@ class ProviderStore(context: Context) {
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
         generator.init(
             KeyGenParameterSpec.Builder(
