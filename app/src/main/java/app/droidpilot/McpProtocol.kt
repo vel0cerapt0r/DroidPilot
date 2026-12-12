@@ -21,7 +21,18 @@ class McpProtocol(
 ) {
     private val registeredTools = tools.associateBy { it.name }
 
-    fun openAiToolDefinitions(): List<JsonObject> = registeredTools.values.map { tool ->\n        JsonObject().apply {\n            addProperty("type", "function")\n            add("function", JsonObject().apply {\n                addProperty("name", tool.name)\n                addProperty("description", tool.description)\n                add("parameters", tool.inputSchema)\n            })\n        }\n    }\n\n    fun handle(rawRequest: String): String? {
+    fun openAiToolDefinitions(): List<JsonObject> = registeredTools.values.map { tool ->
+        JsonObject().apply {
+            addProperty("type", "function")
+            add("function", JsonObject().apply {
+                addProperty("name", tool.name)
+                addProperty("description", tool.description)
+                add("parameters", tool.inputSchema)
+            })
+        }
+    }
+
+    fun handle(rawRequest: String): String? {
         val request = runCatching { JsonParser.parseString(rawRequest).asJsonObject }
             .getOrElse { return errorResponse(JsonNull.INSTANCE, -32700, "Parse error") }
         val id = request.get("id") ?: JsonNull.INSTANCE
