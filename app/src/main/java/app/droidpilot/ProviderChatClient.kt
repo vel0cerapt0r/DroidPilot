@@ -30,7 +30,7 @@ object ProviderChatClient {
         val tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
             val response = post(baseUrl, modelId, apiKey, conversation, tools)
-            if (!response.success) return response
+            if (!response.success) return ChatApiResult(false, message = response.message)
             val turn = runCatching { ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty()) }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ") }
 
