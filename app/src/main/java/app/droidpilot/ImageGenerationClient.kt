@@ -43,7 +43,7 @@ object ImageGenerationClient {
             addProperty("model", config.modelId)
             addProperty("prompt", prompt)
             addProperty("size", size)
-            addProperty("response_format", "b64_json")
+            addProperty("output_format", "png")
         }.toString().toByteArray(Charsets.UTF_8)
         return request(
             ImageApiEndpoints.generation(config.baseUrl),
@@ -77,7 +77,7 @@ object ImageGenerationClient {
         }
         field("model", config.modelId)
         field("prompt", prompt)
-        field("response_format", "b64_json")
+        field("output_format", "png")
         val extension = when (imageMimeType) {
             "image/jpeg" -> "jpg"
             "image/webp" -> "webp"
