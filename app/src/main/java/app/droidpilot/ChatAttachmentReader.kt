@@ -60,7 +60,7 @@ object ChatAttachmentReader {
             extension == "rtf" ->
                 listOf(ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes.toString(Charsets.UTF_8))))
             mime.startsWith("text/") || extension in TEXT_EXTENSIONS ->
-                listOf(ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS))
+                listOf(ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS)))
             else -> error("Формат $name не поддерживается. Поддерживаются JPEG/PNG/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, ZIP с текстовыми файлами, RTF, TXT, CSV, JSON, XML, HTML, YAML и SQL.")
         }
     }
