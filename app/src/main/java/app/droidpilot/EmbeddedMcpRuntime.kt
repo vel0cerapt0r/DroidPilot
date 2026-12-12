@@ -5,7 +5,10 @@ import android.content.Intent
 import android.provider.Settings
 import com.google.gson.JsonObject
 
-class EmbeddedMcpRuntime(\n    private val context: Context,\n    private val pythonExecutor: ((String, Int) -> String)? = null\n) {
+class EmbeddedMcpRuntime(
+    private val context: Context,
+    private val pythonExecutor: ((String, Int) -> String)? = null
+) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
     fun protocol(): McpProtocol {
@@ -93,7 +96,10 @@ class EmbeddedMcpRuntime(\n    private val context: Context,\n    private val py
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
         }
-    ))
+    ).toMutableList().apply {
+            pythonExecutor?.let { add(SandboxMcpTools.create(it)) }
+        }
+        return McpProtocol(tools)
     }
 
     private fun requireAllowed(action: PhoneAction, requireConfirmation: Boolean = true) {
