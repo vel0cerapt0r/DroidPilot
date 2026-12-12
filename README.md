@@ -4,13 +4,17 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current milestone
 - Russian app shell with Chat, Phone, Files and Models sections.
-- GitHub Actions builds a debug APK on pushes to `main`.
+- Provider endpoint/model identifier validation with unit tests.
+- GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
 
 ## Get the APK
-Open the repository's Actions tab, select the latest **Android APK** run, then download the `DroidPilot-debug` artifact.
+Open the repository's Actions tab, select the latest successful **Android APK** run, then download the `DroidPilot-debug` artifact. Pull request builds run tests and compilation but do not publish APK artifacts.
+
+## Contributing
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. The project is released under the [MIT License](LICENSE).
 
 ## Security
-Never commit API keys or signing credentials. Provider secrets will be stored on-device using Android Keystore-backed encryption.
+Never commit API keys, passwords, signing credentials, or personal data. Provider secrets are planned to be stored on-device using Android Keystore-backed encryption.
 
 ## Roadmap
 1. Provider/model registry and secure credential storage.
