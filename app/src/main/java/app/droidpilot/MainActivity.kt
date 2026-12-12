@@ -59,7 +59,7 @@ private fun DroidPilotApp() {
                 Section.CHAT -> ChatScreen(Modifier.padding(padding))
                 Section.DEVICE -> PlaceholderScreen("Управление телефоном", "Здесь появятся просмотр экрана и действия через специальные возможности.", Modifier.padding(padding))
                 Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
-                Section.SETTINGS -> PlaceholderScreen("Провайдеры и модели", "Здесь будут облачные API, локальные модели и распределение задач.", Modifier.padding(padding))
+                Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
             }
         }
     }
