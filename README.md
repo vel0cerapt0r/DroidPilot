@@ -37,6 +37,24 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - OCR language files are downloaded from the official Tesseract data repository on first use; if the download is unavailable, the original image is still attached for a Vision-capable model.
 - The current milestone has passed automated unit tests and APK compilation. Physical-device checks for media decoding, OCR, transcription providers, Accessibility and isolated Python execution are still pending.
 
+## Persistent APK signing setup
+
+Before the first signed release, create one Android release keystore and keep a secure offline backup. Never commit the keystore to the repository. Add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `ANDROID_KEYSTORE_BASE64` — Base64 text of the `.jks` keystore file.
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password.
+- `ANDROID_KEY_ALIAS` — key alias.
+- `ANDROID_KEY_PASSWORD` — key password.
+
+Example on Windows PowerShell after creating the keystore with `keytool`:
+
+```powershell
+keytool -genkeypair -v -keystore droidpilot-release.jks -alias droidpilot -keyalg RSA -keysize 4096 -validity 10000
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\droidpilot-release.jks"))
+```
+
+Use the Base64 output as `ANDROID_KEYSTORE_BASE64`, alias `droidpilot` as `ANDROID_KEY_ALIAS`, and the passwords entered in `keytool` as the two password secrets. The same keystore and passwords must be used for every future release. Losing or changing this key prevents Android from installing future APKs as updates over an APK signed with the old key.
+
 ## Releases and APK downloads
 Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful signed release pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run tests and compilation but do not publish APK artifacts.
 
