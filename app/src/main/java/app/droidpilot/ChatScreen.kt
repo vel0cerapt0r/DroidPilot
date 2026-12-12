@@ -233,7 +233,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                 val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
                                 val customInstructions = InstructionComposer.compose(InstructionStore(context).list(), activePluginIds = enabledPluginIds)
                                 val systemPrompt = buildString {
-                                    append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
+                                    append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Для вычислений, анализа данных, преобразования текста, проверки гипотез и задач, где полезен код, самостоятельно вызывай инструмент python.execute: напиши полный Python-код, дождись результата песочницы, проанализируй его и только затем дай пользователю готовый ответ. Не проси пользователя вручную открывать редактор или запускать код. Если выполнение завершилось ошибкой, исправь код и попробуй снова в пределах лимита вызовов. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
                                     if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
@@ -243,7 +243,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                             val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context).protocol())
+                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(remote, code, timeoutMs) }.protocol())
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
                                     if (result.success && result.assistantText != null) messages.add(ChatMessage("assistant", result.assistantText))
