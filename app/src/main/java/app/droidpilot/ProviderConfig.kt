@@ -9,8 +9,19 @@ data class ProviderConfig(
     val baseUrl: String,
     val modelId: String,
     val id: String = UUID.randomUUID().toString(),
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val apiFormat: String = ProviderApiFormat.OPENAI
 )
+
+object ProviderApiFormat {
+    const val OPENAI = "openai"
+    const val ANTHROPIC = "anthropic"
+
+    fun label(value: String): String = when (value) {
+        ANTHROPIC -> "Anthropic Messages"
+        else -> "OpenAI-compatible"
+    }
+}
 
 object ProviderConfigValidator {
     const val ERROR_NAME_REQUIRED = "name_required"
