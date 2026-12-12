@@ -1,12 +1,9 @@
 package app.droidpilot
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -22,9 +19,6 @@ fun PhoneScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
             else "Чтобы DroidPilot мог нажимать, вводить текст и выполнять жесты, включите службу специальных возможностей.",
             style = MaterialTheme.typography.bodyMedium
         )
-        Button(onClick = {
-            val context = androidx.compose.ui.platform.LocalContext.current
-        }, enabled = false) { Text("Состояние службы") }
         OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
             Text("Настройки управления телефоном")
         }
