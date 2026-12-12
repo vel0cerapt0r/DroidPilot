@@ -1,8 +1,10 @@
 package app.droidpilot
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -33,23 +35,23 @@ object ProviderBackupCodec {
     ): String {
         require(password.length >= 8) { "Backup password must contain at least 8 characters" }
         validateEntries(providers, defaultProviderId)
-        val payload = JSONObject().apply {
-            put("providers", JSONArray().apply {
+        val payload = JsonObject().apply {
+            add("providers", JsonArray().apply {
                 providers.forEach { entry ->
                     val config = entry.config
-                    put(JSONObject().apply {
-                        put("id", config.id)
-                        put("name", config.name)
-                        put("baseUrl", config.baseUrl)
-                        put("modelId", config.modelId)
-                        put("enabled", config.enabled)
-                        put("apiFormat", config.apiFormat)
-                        put("transcriptionModelId", config.transcriptionModelId)
-                        put("apiKey", entry.apiKey)
+                    add(JsonObject().apply {
+                        addProperty("id", config.id)
+                        addProperty("name", config.name)
+                        addProperty("baseUrl", config.baseUrl)
+                        addProperty("modelId", config.modelId)
+                        addProperty("enabled", config.enabled)
+                        addProperty("apiFormat", config.apiFormat)
+                        addNullableProperty("transcriptionModelId", config.transcriptionModelId)
+                        addNullableProperty("apiKey", entry.apiKey)
                     })
                 }
             })
-            put("defaultProviderId", defaultProviderId)
+            addNullableProperty("defaultProviderId", defaultProviderId)
         }.toString().toByteArray(Charsets.UTF_8)
 
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
@@ -58,14 +60,14 @@ object ProviderBackupCodec {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         val encrypted = cipher.doFinal(payload)
-        return JSONObject().apply {
-            put("format", "DroidPilotProviderBackup")
-            put("version", VERSION)
-            put("kdf", KDF)
-            put("iterations", KDF_ITERATIONS)
-            put("salt", Base64.getEncoder().withoutPadding().encodeToString(salt))
-            put("iv", Base64.getEncoder().withoutPadding().encodeToString(iv))
-            put("ciphertext", Base64.getEncoder().withoutPadding().encodeToString(encrypted))
+        return JsonObject().apply {
+            addProperty("format", "DroidPilotProviderBackup")
+            addProperty("version", VERSION)
+            addProperty("kdf", KDF)
+            addProperty("iterations", KDF_ITERATIONS)
+            addProperty("salt", Base64.getEncoder().withoutPadding().encodeToString(salt))
+            addProperty("iv", Base64.getEncoder().withoutPadding().encodeToString(iv))
+            addProperty("ciphertext", Base64.getEncoder().withoutPadding().encodeToString(encrypted))
         }.toString().also {
             require(it.length <= MAX_BACKUP_CHARS) { "Backup is too large" }
         }
@@ -74,15 +76,15 @@ object ProviderBackupCodec {
     fun decode(encoded: String, password: String): ProviderBackup {
         require(password.length >= 8) { "Backup password must contain at least 8 characters" }
         require(encoded.length <= MAX_BACKUP_CHARS) { "Backup is too large" }
-        val envelope = JSONObject(encoded)
-        require(envelope.optString("format") == "DroidPilotProviderBackup") { "Unsupported backup format" }
-        require(envelope.optInt("version", -1) == VERSION) { "Unsupported backup version" }
-        require(envelope.optString("kdf") == KDF) { "Unsupported backup encryption" }
-        val iterations = envelope.optInt("iterations", -1)
+        val envelope = JsonParser.parseString(encoded).asJsonObject
+        require(envelope.string("format") == "DroidPilotProviderBackup") { "Unsupported backup format" }
+        require(envelope.int("version", -1) == VERSION) { "Unsupported backup version" }
+        require(envelope.string("kdf") == KDF) { "Unsupported backup encryption" }
+        val iterations = envelope.int("iterations", -1)
         require(iterations == KDF_ITERATIONS) { "Unsupported backup key derivation settings" }
-        val salt = Base64.getDecoder().decode(envelope.getString("salt"))
-        val iv = Base64.getDecoder().decode(envelope.getString("iv"))
-        val ciphertext = Base64.getDecoder().decode(envelope.getString("ciphertext"))
+        val salt = Base64.getDecoder().decode(envelope.requiredString("salt"))
+        val iv = Base64.getDecoder().decode(envelope.requiredString("iv"))
+        val ciphertext = Base64.getDecoder().decode(envelope.requiredString("ciphertext"))
         require(salt.size == SALT_BYTES && iv.size == IV_BYTES && ciphertext.size >= 16) {
             "Invalid backup data"
         }
@@ -90,27 +92,29 @@ object ProviderBackupCodec {
         cipher.init(Cipher.DECRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(TAG_BITS, iv))
         val payload = runCatching { cipher.doFinal(ciphertext) }
             .getOrElse { throw IllegalArgumentException("Wrong password or damaged backup", it) }
-        val root = JSONObject(String(payload, Charsets.UTF_8))
-        val array = root.getJSONArray("providers")
-        require(array.length() <= MAX_PROVIDERS) { "Too many providers in backup" }
-        val entries = (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            val apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI)
+        val root = JsonParser.parseString(String(payload, Charsets.UTF_8)).asJsonObject
+        val array = root.getAsJsonArray("providers")
+        require(array.size() <= MAX_PROVIDERS) { "Too many providers in backup" }
+        val entries = array.map { element ->
+            val item = element.asJsonObject
+            val apiFormat = item.string("apiFormat", ProviderApiFormat.OPENAI)
             require(apiFormat == ProviderApiFormat.OPENAI || apiFormat == ProviderApiFormat.ANTHROPIC) {
                 "Unsupported provider API format"
             }
             val config = ProviderConfig(
-                id = item.getString("id"),
-                name = item.getString("name"),
-                baseUrl = item.getString("baseUrl"),
-                modelId = item.getString("modelId"),
-                enabled = item.optBoolean("enabled", true),
+                id = item.requiredString("id"),
+                name = item.requiredString("name"),
+                baseUrl = item.requiredString("baseUrl"),
+                modelId = item.requiredString("modelId"),
+                enabled = item.boolean("enabled", true),
                 apiFormat = apiFormat,
-                transcriptionModelId = item.optString("transcriptionModelId").takeIf { it.isNotBlank() }
+                transcriptionModelId = item.nullableString("transcriptionModelId")
+                    ?.takeIf { it.isNotBlank() }
             )
-            ProviderBackupEntry(config, item.optString("apiKey").takeIf { it.isNotBlank() })
+            ProviderBackupEntry(config, item.nullableString("apiKey")?.takeIf { it.isNotBlank() })
         }
-        val defaultId = root.optString("defaultProviderId").takeIf { it.isNotBlank() && it != "null" }
+        val defaultId = root.nullableString("defaultProviderId")
+            ?.takeIf { it.isNotBlank() }
         validateEntries(entries, defaultId)
         return ProviderBackup(entries, defaultId)
     }
@@ -139,4 +143,25 @@ object ProviderBackupCodec {
             spec.clearPassword()
         }
     }
+
+    private fun JsonObject.addNullableProperty(name: String, value: String?) {
+        add(name, value?.let(::com.google.gson.JsonPrimitive) ?: JsonNull.INSTANCE)
+    }
+
+    private fun JsonObject.string(name: String, default: String = ""): String =
+        if (has(name) && !get(name).isJsonNull) get(name).asString else default
+
+    private fun JsonObject.requiredString(name: String): String {
+        require(has(name) && !get(name).isJsonNull) { "Missing backup field: $name" }
+        return get(name).asString
+    }
+
+    private fun JsonObject.nullableString(name: String): String? =
+        if (has(name) && !get(name).isJsonNull) get(name).asString else null
+
+    private fun JsonObject.int(name: String, default: Int): Int =
+        if (has(name) && !get(name).isJsonNull) get(name).asInt else default
+
+    private fun JsonObject.boolean(name: String, default: Boolean): Boolean =
+        if (has(name) && !get(name).isJsonNull) get(name).asBoolean else default
 }
