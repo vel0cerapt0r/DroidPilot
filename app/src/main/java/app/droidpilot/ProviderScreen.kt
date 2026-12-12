@@ -380,7 +380,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(provider.name, style = MaterialTheme.typography.titleSmall)
-                            Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
+                            Text("Модели: " + provider.modelIds.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                             provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
                             provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
                             Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
