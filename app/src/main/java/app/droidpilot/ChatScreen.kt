@@ -237,13 +237,14 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                     if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
+                                val sandboxMessenger = remote
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         runCatching {
                                             val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(remote, code, timeoutMs) }.protocol())
+                                            else ProviderChatClient.send(activeProvider.baseUrl, activeProvider.modelId, key, requestMessages, EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxMessenger, code, timeoutMs) }.protocol())
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
                                     if (result.success && result.assistantText != null) messages.add(ChatMessage("assistant", result.assistantText))
