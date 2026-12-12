@@ -553,9 +553,6 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
                                 )
                             }
                         }
-                        IconButton(onClick = { showCode = !showCode }) {
-                            Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box {
