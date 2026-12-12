@@ -10,7 +10,8 @@ data class ProviderConfig(
     val modelId: String,
     val id: String = UUID.randomUUID().toString(),
     val enabled: Boolean = true,
-    val apiFormat: String = ProviderApiFormat.OPENAI
+    val apiFormat: String = ProviderApiFormat.OPENAI,
+    val transcriptionModelId: String? = null
 )
 
 object ProviderApiFormat {
