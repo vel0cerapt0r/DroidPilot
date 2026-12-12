@@ -13,6 +13,15 @@ class ProviderChatClientTest {
     }
 
     @Test
+    fun retriesBadRequestWithoutUnsupportedReasoningParameter() {
+        assertEquals(true, shouldRetryWithoutReasoning(400, """{"error":{"message":"Unknown parameter reasoning_effort"}}""", ReasoningLevel.HIGH))
+        assertEquals(true, shouldRetryWithoutReasoning(400, """{"error":{"message":"unsupported thinking"}}""", ReasoningLevel.MEDIUM))
+        assertEquals(false, shouldRetryWithoutReasoning(401, """{"error":{"message":"reasoning_effort"}}""", ReasoningLevel.HIGH))
+        assertEquals(false, shouldRetryWithoutReasoning(400, """{"error":{"message":"invalid model"}}""", ReasoningLevel.HIGH))
+        assertEquals(false, shouldRetryWithoutReasoning(400, """{"error":{"message":"Unknown parameter reasoning_effort"}}""", ReasoningLevel.AUTO))
+    }
+
+    @Test
     fun includesProviderErrorMessageForBadRequest() {
         val message = providerHttpErrorMessage(
             400,

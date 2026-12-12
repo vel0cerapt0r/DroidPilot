@@ -58,7 +58,7 @@ object ProviderChatClient {
 
             if (turn.toolCalls.isEmpty()) {
                 val answer = turn.content?.takeIf { it.isNotBlank() }
-                    ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ")
+                    ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
                 return ChatApiResult(
                     true,
                     assistantText = answer,
