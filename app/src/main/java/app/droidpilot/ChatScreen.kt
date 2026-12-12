@@ -147,6 +147,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         }
     }
     var isSending by remember { mutableStateOf(false) }
+    var isGeneratingImage by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf("print('Привет из DroidPilot!')\n\nfor i in range(3):\n    print(i)") }
     var codeOutput by remember { mutableStateOf<String?>(null) }
@@ -431,10 +432,113 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     onValueChange = { input = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Сообщение для DroidPilot…") },
-                    enabled = !isSending,
+                    enabled = !isSending && !isGeneratingImage,
                     maxLines = 5,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = input.isNotBlank() && !isSending && !isGeneratingImage,
+                        onClick = {
+                            val selectedProvider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+                                ?: store.defaultProvider()
+                            val prompt = input.trim()
+                            if (selectedProvider == null) {
+                                status = "Сначала добавьте и выберите провайдера"
+                            } else if (!ImageApiEndpoints.supportsImageApi(selectedProvider.apiFormat)) {
+                                status = "Этот формат API не поддерживает генерацию изображений"
+                            } else if (activeModelId.isBlank() && selectedProvider.modelId.isBlank()) {
+                                status = "Выберите модель для генерации изображений"
+                            } else {
+                                input = ""
+                                isGeneratingImage = true
+                                status = "Генерирую изображение…"
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val key = store.readApiKey(selectedProvider.id)
+                                                ?: error("Для провайдера не найден API-ключ")
+                                            val imageBytes = ImageGenerationClient.generate(
+                                                selectedProvider.copy(modelId = activeModelId.ifBlank { selectedProvider.modelId }),
+                                                key,
+                                                prompt
+                                            )
+                                            val file = generatedFileStore.create(
+                                                "droidpilot-image-${System.currentTimeMillis()}.png",
+                                                "image/png",
+                                                imageBytes
+                                            )
+                                            val workspaceMessage = runCatching {
+                                                WorkspaceStore(context).saveGeneratedFile(file, imageBytes)
+                                            }.fold(
+                                                onSuccess = { saved -> saved?.let { " Сохранено в рабочую папку: $it." } ?: " Рабочая папка не выбрана; файл доступен в чате." },
+                                                onFailure = { " Не удалось скопировать в рабочую папку: ${it.message}. Файл доступен в чате." }
+                                            )
+                                            file to workspaceMessage
+                                        }
+                                    }
+                                    result.onSuccess { (file, workspaceMessage) ->
+                                        messages.add(ChatMessage("assistant", "Изображение создано.$workspaceMessage", generatedFiles = listOf(file)))
+                                        status = null
+                                    }.onFailure { status = "Генерация изображения не удалась: ${it.message}" }
+                                    isGeneratingImage = false
+                                }
+                            }
+                        }
+                    ) { Text(if (isGeneratingImage) "Генерация…" else "Создать изображение") }
+                    TextButton(
+                        enabled = pendingAttachments.any { it.mimeType.startsWith("image/") && it.dataBase64 != null } &&
+                            input.isNotBlank() && !isSending && !isGeneratingImage,
+                        onClick = {
+                            val selectedProvider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+                                ?: store.defaultProvider()
+                            val sourceImage = pendingAttachments.firstOrNull { it.mimeType.startsWith("image/") && it.dataBase64 != null }
+                            val prompt = input.trim()
+                            if (selectedProvider == null || sourceImage == null) {
+                                status = "Выберите провайдера и прикрепите исходное изображение"
+                            } else if (!ImageApiEndpoints.supportsImageApi(selectedProvider.apiFormat)) {
+                                status = "Этот формат API не поддерживает редактирование изображений"
+                            } else {
+                                input = ""
+                                isGeneratingImage = true
+                                status = "Редактирую изображение…"
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val key = store.readApiKey(selectedProvider.id)
+                                                ?: error("Для провайдера не найден API-ключ")
+                                            val sourceBytes = android.util.Base64.decode(sourceImage.dataBase64, android.util.Base64.DEFAULT)
+                                            val imageBytes = ImageGenerationClient.edit(
+                                                selectedProvider.copy(modelId = activeModelId.ifBlank { selectedProvider.modelId }),
+                                                key,
+                                                prompt,
+                                                sourceBytes,
+                                                sourceImage.mimeType
+                                            )
+                                            val file = generatedFileStore.create(
+                                                "droidpilot-edited-${System.currentTimeMillis()}.png",
+                                                "image/png",
+                                                imageBytes
+                                            )
+                                            val workspaceMessage = runCatching {
+                                                WorkspaceStore(context).saveGeneratedFile(file, imageBytes)
+                                            }.fold(
+                                                onSuccess = { saved -> saved?.let { " Сохранено в рабочую папку: $it." } ?: " Рабочая папка не выбрана; файл доступен в чате." },
+                                                onFailure = { " Не удалось скопировать в рабочую папку: ${it.message}. Файл доступен в чате." }
+                                            )
+                                            file to workspaceMessage
+                                        }
+                                    }
+                                    result.onSuccess { (file, workspaceMessage) ->
+                                        messages.add(ChatMessage("assistant", "Изображение отредактировано.$workspaceMessage", generatedFiles = listOf(file)))
+                                        status = null
+                                    }.onFailure { status = "Редактирование изображения не удалось: ${it.message}" }
+                                    isGeneratingImage = false
+                                }
+                            }
+                        }
+                    ) { Text("Редактировать вложение") }
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row {
