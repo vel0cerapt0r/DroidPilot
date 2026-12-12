@@ -21,7 +21,15 @@ data class ChatMessage(
     val content: String,
     val toolCallId: String? = null,
     val toolCalls: List<ChatToolCall> = emptyList(),
-    val name: String? = null
+    val name: String? = null,
+    val attachments: List<ChatAttachment> = emptyList()
+)
+
+data class ChatAttachment(
+    val fileName: String,
+    val mimeType: String,
+    val dataBase64: String? = null,
+    val extractedText: String? = null
 )
 
 object ChatCompletionCodec {
@@ -40,7 +48,28 @@ object ChatCompletionCodec {
                 messages.forEach { message ->
                     add(JsonObject().apply {
                         addProperty("role", message.role)
-                        addProperty("content", message.content)
+                        val imageAttachments = message.attachments.filter { it.dataBase64 != null && it.mimeType.startsWith("image/") }
+                        val documentText = message.attachments.filter { !it.extractedText.isNullOrBlank() }
+                            .joinToString("\\n\\n") { "[Файл: ${it.fileName}]\\n${it.extractedText}" }
+                        if (imageAttachments.isEmpty()) {
+                            addProperty("content", listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n"))
+                        } else {
+                            add("content", JsonArray().apply {
+                                val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                                if (text.isNotBlank()) add(JsonObject().apply {
+                                    addProperty("type", "text")
+                                    addProperty("text", text)
+                                })
+                                imageAttachments.forEach { attachment ->
+                                    add(JsonObject().apply {
+                                        addProperty("type", "image_url")
+                                        add("image_url", JsonObject().apply {
+                                            addProperty("url", "data:${attachment.mimeType};base64,${attachment.dataBase64}")
+                                        })
+                                    })
+                                }
+                            })
+                        }
                         message.toolCallId?.let { addProperty("tool_call_id", it) }
                         message.name?.let { addProperty("name", it) }
                         if (message.toolCalls.isNotEmpty()) {
