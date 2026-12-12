@@ -53,7 +53,7 @@ import java.util.concurrent.atomic.AtomicReference
 private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
 
 @Composable
-fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openHistoryRequest: Int = 0) {
+fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openHistoryRequest: Int = 0, newChatRequest: Int = 0) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
     val historyStore = remember(context) { ChatHistoryStore(context) }
@@ -204,6 +204,30 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
             showHistory = true
         }
     }
+
+    LaunchedEffect(newChatRequest) {
+        if (newChatRequest > 0) {
+            val snapshot = messages.toList()
+            if (snapshot.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    historyStore.save(
+                        ChatConversation(
+                            currentConversationId,
+                            ChatHistoryStore.titleFor(snapshot),
+                            System.currentTimeMillis(),
+                            snapshot
+                        )
+                    )
+                }
+            }
+            currentConversationId = ChatHistoryStore.newId()
+            messages.clear()
+            pendingAttachments.clear()
+            status = null
+            input = ""
+        }
+    }
+
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) { historyStore.list() }
@@ -532,42 +556,6 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
                         IconButton(onClick = { showCode = !showCode }) {
                             Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    historyItems = withContext(Dispatchers.IO) { historyStore.list() }
-                                    showHistory = true
-                                }
-                            },
-                            enabled = !isSending
-                        ) {
-                            Icon(Icons.Default.History, contentDescription = "История чатов")
-                        }
-                        TextButton(
-                            onClick = {
-                                val snapshot = messages.toList()
-                                scope.launch {
-                                    if (snapshot.isNotEmpty()) {
-                                        withContext(Dispatchers.IO) {
-                                            historyStore.save(
-                                                ChatConversation(
-                                                    currentConversationId,
-                                                    ChatHistoryStore.titleFor(snapshot),
-                                                    System.currentTimeMillis(),
-                                                    snapshot
-                                                )
-                                            )
-                                        }
-                                    }
-                                    currentConversationId = ChatHistoryStore.newId()
-                                    messages.clear()
-                                    pendingAttachments.clear()
-                                    status = null
-                                    input = ""
-                                }
-                            },
-                            enabled = !isSending
-                        ) { Text("Новый чат") }
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Box {
