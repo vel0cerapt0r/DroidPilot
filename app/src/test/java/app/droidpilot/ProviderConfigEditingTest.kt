@@ -1,0 +1,35 @@
+package app.droidpilot
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ProviderConfigEditingTest {
+    @Test
+    fun updatingFormValuesPreservesProviderIdentityAndEnabledState() {
+        val existing = ProviderConfig(
+            name = "Current",
+            baseUrl = "https://api.example.com/v1",
+            modelId = "chat-model",
+            id = "provider-123",
+            enabled = false,
+            apiFormat = ProviderApiFormat.ANTHROPIC,
+            transcriptionModelId = "old-transcriber"
+        )
+
+        val updated = existing.withFormValues(
+            name = "Updated",
+            baseUrl = "https://router.example.com/v1",
+            modelId = "new-model",
+            apiFormat = ProviderApiFormat.OPENAI,
+            transcriptionModelId = "whisper-1"
+        )
+
+        assertEquals("provider-123", updated.id)
+        assertEquals(false, updated.enabled)
+        assertEquals("Updated", updated.name)
+        assertEquals("https://router.example.com/v1", updated.baseUrl)
+        assertEquals("new-model", updated.modelId)
+        assertEquals(ProviderApiFormat.OPENAI, updated.apiFormat)
+        assertEquals("whisper-1", updated.transcriptionModelId)
+    }
+}
