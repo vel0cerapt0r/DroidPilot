@@ -68,5 +68,5 @@ object InstructionComposer {
             }
         }
         .sortedWith(compareBy<UserInstruction> { it.priority }.thenBy { it.title.lowercase() })
-        .joinToString("\\n\\n") { "[${it.title}]\\n${it.content}" }
+        .joinToString("\n\n") { "[${it.title}]\n${it.content}" }
 }
