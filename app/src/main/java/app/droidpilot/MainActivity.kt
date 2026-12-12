@@ -31,6 +31,7 @@ private enum class Section(val title: String) {
 private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
     var openHistoryRequest by remember { mutableIntStateOf(0) }
+    var newChatRequest by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val colors = darkColorScheme(
@@ -71,6 +72,17 @@ private fun DroidPilotApp() {
                         selected = section == Section.CHAT,
                         onClick = { section = Section.CHAT; drawerScope.launch { drawerState.close() } },
                         icon = { Icon(Icons.Default.Chat, null) },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Новый чат") },
+                        selected = false,
+                        onClick = {
+                            section = Section.CHAT
+                            newChatRequest++
+                            drawerScope.launch { drawerState.close() }
+                        },
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
                     NavigationDrawerItem(
@@ -135,7 +147,7 @@ private fun DroidPilotApp() {
                 containerColor = MaterialTheme.colorScheme.background
             ) { padding ->
                 when (section) {
-                    Section.CHAT -> ChatScreen(Modifier.padding(padding), onOpenMenu = { drawerScope.launch { drawerState.open() } }, openHistoryRequest = openHistoryRequest)
+                    Section.CHAT -> ChatScreen(Modifier.padding(padding), onOpenMenu = { drawerScope.launch { drawerState.open() } }, openHistoryRequest = openHistoryRequest, newChatRequest = newChatRequest)
                     Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
                     Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
                     Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
