@@ -1,0 +1,109 @@
+package app.droidpilot
+
+import org.jsoup.Jsoup
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+
+data class WebSearchResult(val title: String, val url: String, val snippet: String)
+
+object WebSearchClient {
+    private const val SEARCH_URL = "https://html.duckduckgo.com/html/"
+    private const val MAX_RESULTS = 8
+    private const val MAX_PAGE_CHARS = 18_000
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+    fun search(query: String): String {
+        val normalized = query.trim()
+        require(normalized.isNotEmpty()) { "Укажите поисковый запрос" }
+        require(normalized.length <= 500) { "Поисковый запрос слишком длинный" }
+        val url = SEARCH_URL + "?q=" + URLEncoder.encode(normalized, StandardCharsets.UTF_8.name())
+        val connection = Jsoup.connect(url)
+            .userAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            .timeout(15_000)
+            .maxBodySize(MAX_RESPONSE_BYTES)
+            .followRedirects(false)
+            .ignoreHttpErrors(false)
+        val response = connection.execute()
+        require(response.statusCode() in 200..299) { "Поисковик вернул HTTP ${response.statusCode()}" }
+        val results = parseResults(response.body()).take(MAX_RESULTS)
+        if (results.isEmpty()) return "По запросу «$normalized» поисковая выдача не вернула результатов. Не делай вывод, что информация проверена."
+        return buildString {
+            appendLine("Поиск выполнен: ${Instant.now()}")
+            appendLine("Запрос: $normalized")
+            appendLine("Найдено результатов: ${results.size}")
+            results.forEachIndexed { index, item ->
+                appendLine()
+                appendLine("${index + 1}. ${item.title}")
+                appendLine("URL: ${item.url}")
+                if (item.snippet.isNotBlank()) appendLine("Фрагмент: ${item.snippet}")
+            }
+            appendLine()
+            append("Фрагменты выдачи не заменяют проверку первоисточника. Открой важные страницы через web.open и укажи URL источников в ответе.")
+        }
+    }
+
+    fun open(url: String): String {
+        require(isSafePublicUrl(url)) { "Разрешены только публичные HTTPS-адреса сайтов" }
+        val response = Jsoup.connect(url)
+            .userAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            .timeout(15_000)
+            .maxBodySize(MAX_RESPONSE_BYTES)
+            .followRedirects(false)
+            .ignoreHttpErrors(true)
+            .execute()
+        require(response.statusCode() in 200..299) {
+            if (response.statusCode() in 300..399) "Сайт перенаправляет запрос. Откройте конечную HTTPS-ссылку из результата поиска."
+            else "Страница вернула HTTP ${response.statusCode()}"
+        }
+        val document = response.parse()
+        document.select("script,style,noscript,svg,nav,footer,header,form,iframe").remove()
+        val title = document.title().take(300)
+        val text = document.body()?.text().orEmpty().take(MAX_PAGE_CHARS)
+        require(text.isNotBlank()) { "На странице не найден читаемый текст" }
+        return buildString {
+            appendLine("Источник: ${response.url()}")
+            appendLine("Заголовок: $title")
+            appendLine("Получено: ${Instant.now()}")
+            appendLine()
+            append(text)
+        }
+    }
+
+    internal fun parseResults(html: String): List<WebSearchResult> {
+        val document = Jsoup.parse(html)
+        return document.select(".result").mapNotNull { result ->
+            val link = result.selectFirst("a.result__a") ?: return@mapNotNull null
+            val target = resolveResultUrl(link.attr("href")) ?: return@mapNotNull null
+            val title = link.text().trim().take(300)
+            if (title.isBlank()) return@mapNotNull null
+            val snippet = result.selectFirst(".result__snippet")?.text()?.trim()?.take(800).orEmpty()
+            WebSearchResult(title, target, snippet)
+        }.distinctBy { it.url }
+    }
+
+    private fun resolveResultUrl(raw: String): String? {
+        val candidate = runCatching {
+            val uri = URI(raw)
+            if (uri.host?.endsWith("duckduckgo.com") == true) {
+                val encoded = uri.rawQuery.orEmpty().split("&")
+                    .firstOrNull { it.startsWith("uddg=") }?.substringAfter("uddg=")
+                encoded?.let { URLDecoder.decode(it, StandardCharsets.UTF_8.name()) }
+            } else raw
+        }.getOrNull() ?: return null
+        return candidate.takeIf { isSafePublicUrl(it) }
+    }
+
+    internal fun isSafePublicUrl(value: String): Boolean = runCatching {
+        val uri = URI(value.trim())
+        val host = uri.host?.lowercase() ?: return@runCatching false
+        if (uri.scheme?.lowercase() != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443)) return@runCatching false
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return@runCatching false
+        if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return@runCatching false
+        if (host == "0.0.0.0" || host == "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return@runCatching false
+        if (host.matches(Regex("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) return@runCatching false
+        true
+    }.getOrDefault(false)
+}
