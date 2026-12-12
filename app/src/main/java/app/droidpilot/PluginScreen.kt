@@ -1,5 +1,7 @@
 package app.droidpilot
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,15 +15,68 @@ import androidx.compose.ui.unit.dp
 fun PluginScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { PluginStore(context) }
+    val instructionStore = remember(context) { InstructionStore(context) }
     var plugins by remember { mutableStateOf(store.list()) }
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var instruction by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var exportJson by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = exportJson ?: error("Нет данных для экспорта")
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) }
+                    ?: error("Не удалось открыть файл для записи")
+            }.onSuccess { status = "Плагин экспортирован." }
+                .onFailure { status = "Ошибка экспорта: ${it.message ?: "неизвестная ошибка"}" }
+        }
+        exportJson = null
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val source = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bytes = stream.readNBytes(PluginPackageCodec.MAX_PACKAGE_CHARS + 1)
+                    require(bytes.size <= PluginPackageCodec.MAX_PACKAGE_CHARS) { "Файл слишком большой" }
+                    bytes.toString(Charsets.UTF_8)
+                } ?: error("Не удалось прочитать файл")
+                val packageData = PluginPackageCodec.decode(source)
+                val safeManifest = packageData.manifest.copy(enabled = false)
+                store.install(safeManifest)
+                if (safeManifest.kind == PluginKind.INSTRUCTION) {
+                    instructionStore.save(
+                        UserInstruction(
+                            title = safeManifest.name,
+                            content = packageData.instruction.orEmpty(),
+                            scope = InstructionScope.PLUGIN,
+                            scopeId = safeManifest.id
+                        )
+                    )
+                }
+                plugins = store.list()
+                status = "Плагин импортирован и отключён. Проверьте его перед включением."
+            }.onFailure {
+                status = "Импорт отклонён: ${it.message ?: "неверный файл"}"
+            }
+        }
+    }
 
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Плагины", style = MaterialTheme.typography.headlineMedium)
         Text("Установленные расширения и ваши собственные плагины.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
+                Text("Импортировать")
+            }
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(plugins, key = { it.id }) { plugin ->
                 Card {
@@ -35,8 +90,24 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                                 plugins = store.list()
                             }) { Text(if (plugin.enabled) "Отключить" else "Включить") }
                             TextButton(onClick = {
+                                val pluginInstruction = instructionStore.list().firstOrNull {
+                                    it.scope == InstructionScope.PLUGIN && it.scopeId == plugin.id
+                                }?.content
+                                runCatching {
+                                    PluginPackageCodec.encode(plugin, pluginInstruction)
+                                }.onSuccess { json ->
+                                    exportJson = json
+                                    exportLauncher.launch("${plugin.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.droidplugin.json")
+                                }.onFailure {
+                                    status = "Этот тип плагина пока нельзя экспортировать."
+                                }
+                            }) { Text("Экспорт") }
+                            TextButton(onClick = {
                                 store.remove(plugin.id)
+                                instructionStore.list().filter { it.scope == InstructionScope.PLUGIN && it.scopeId == plugin.id }
+                                    .forEach { instructionStore.remove(it.id) }
                                 plugins = store.list()
+                                status = "Плагин удалён."
                             }) { Text("Удалить") }
                         }
                     }
@@ -47,26 +118,25 @@ fun PluginScreen(modifier: Modifier = Modifier) {
         OutlinedTextField(name, { name = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(description, { description = it }, label = { Text("Описание") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(instruction, { instruction = it }, label = { Text("Инструкция для ИИ") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
             onClick = {
                 val id = "user." + java.util.UUID.randomUUID().toString().replace("-", "")
                 val manifest = PluginManifest(id, name.trim(), "1.0.0", description.trim(), "Пользователь", PluginKind.INSTRUCTION)
                 val issues = PluginManifestValidator.validate(manifest)
                 if (issues.isNotEmpty() || instruction.isBlank()) {
-                    error = "Заполните название, описание и инструкцию."
+                    status = "Заполните название, описание и инструкцию."
                 } else {
                     store.install(manifest)
-                    InstructionStore(context).save(
+                    instructionStore.save(
                         UserInstruction(title = name.trim(), content = instruction.trim(), scope = InstructionScope.PLUGIN, scopeId = id)
                     )
                     plugins = store.list()
-                    name = ""; description = ""; instruction = ""; error = null
+                    name = ""; description = ""; instruction = ""; status = "Плагин создан."
                 }
             },
             enabled = name.isNotBlank() && description.isNotBlank() && instruction.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Создать плагин") }
-        Text("Сейчас создаются безопасные плагины-инструкции. Поддержка исполняемых сторонних расширений будет добавлена отдельно.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Импортируемые плагины устанавливаются выключенными. Сейчас поддерживается декларативный формат инструкций; исполняемый сторонний код не запускается.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
