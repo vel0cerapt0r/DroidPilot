@@ -50,7 +50,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<String?>(providers.firstOrNull()?.id) }
+    var selectedId by remember { mutableStateOf<String?>(store.defaultProviderId() ?: providers.firstOrNull()?.id) }
+    var defaultProviderId by remember { mutableStateOf(store.defaultProviderId()) }
     var status by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
@@ -108,6 +109,10 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                         .onSuccess {
                             providers.add(config)
                             selectedId = config.id
+                            if (defaultProviderId == null) {
+                                store.setDefaultProvider(config.id)
+                                defaultProviderId = config.id
+                            }
                             name = ""
                             modelId = ""
                             apiKey = ""
@@ -145,12 +150,20 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
                                 Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
                             }
-                            TextButton(onClick = {
+                            Column {
+                                TextButton(onClick = {
+                                    store.setDefaultProvider(provider.id)
+                                    defaultProviderId = provider.id
+                                    status = "Провайдер выбран для чата"
+                                }) { Text(if (defaultProviderId == provider.id) "Для чата ✓" else "Для чата") }
+                                TextButton(onClick = {
                                 store.deleteProvider(provider.id)
                                 providers.removeAll { it.id == provider.id }
                                 if (selectedId == provider.id) selectedId = providers.firstOrNull()?.id
+                                if (defaultProviderId == provider.id) defaultProviderId = store.defaultProviderId()
                                 status = "Провайдер удалён"
                             }) { Text("Удалить") }
+                            }
                         }
                     }
                 }
