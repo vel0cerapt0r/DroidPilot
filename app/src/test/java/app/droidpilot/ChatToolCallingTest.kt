@@ -1,0 +1,33 @@
+package app.droidpilot
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatToolCallingTest {
+    @Test
+    fun requestIncludesMcpToolsAsOpenAiFunctionTools() {
+        val tool = JsonObject().apply {
+            addProperty("name", "phone.status")
+            addProperty("description", "Get status")
+            add("inputSchema", JsonObject().apply { addProperty("type", "object") })
+        }
+        val request = JsonParser.parseString(
+            ChatCompletionCodec.requestJson("model", listOf(ChatMessage("user", "status")), listOf(tool))
+        ).asJsonObject
+        val function = request.getAsJsonArray("tools")[0].asJsonObject.getAsJsonObject("function")
+        assertEquals("phone.status", function.get("name").asString)
+        assertEquals("auto", request.get("tool_choice").asString)
+    }
+
+    @Test
+    fun parsesAssistantToolCalls() {
+        val response = """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"phone.status","arguments":"{}"}}]}}]}"""
+        val turn = ChatCompletionCodec.parseAssistantTurn(response)
+        assertEquals(1, turn.toolCalls.size)
+        assertEquals("phone.status", turn.toolCalls[0].name)
+        assertTrue(turn.content.isNullOrEmpty())
+    }
+}
