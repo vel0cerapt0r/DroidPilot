@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -39,3 +39,36 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: DroidPilot-debug
+          path: release-assets
+      - name: Rename APK with version
+        run: cp release-assets/app-debug.apk "release-assets/DroidPilot-v0.1.${GITHUB_RUN_NUMBER}.apk"
+      - name: Publish versioned release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v0.1.${{ github.run_number }}"
+          name: "DroidPilot v0.1.${{ github.run_number }}"
+          target_commitish: main
+          generate_release_notes: true
+          make_latest: true
+          files: release-assets/DroidPilot-v0.1.${{ github.run_number }}.apk
+          body: |
+            ## DroidPilot v0.1.${{ github.run_number }}
+
+            Автоматическая сборка из ветки `main`.
+
+            - APK: установочный файл Android-приложения.
+            - Исходный код этой версии: архивы Source code (zip) и Source code (tar.gz) внизу страницы релиза.
+            - Состав изменений: см. автоматически сформированные заметки ниже.
+
+            Сборка публикуется только после успешного прохождения модульных тестов и сборки APK.
