@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">DroidPilot</string>
+    <string name="phone_accessibility_description">Управление телефоном по командам пользователя через DroidPilot</string>
+</resources>
