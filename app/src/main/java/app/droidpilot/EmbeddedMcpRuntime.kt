@@ -5,12 +5,12 @@ import android.content.Intent
 import android.provider.Settings
 import com.google.gson.JsonObject
 
-class EmbeddedMcpRuntime(private val context: Context) {
+class EmbeddedMcpRuntime(\n    private val context: Context,\n    private val pythonExecutor: ((String, Int) -> String)? = null\n) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
     fun protocol(): McpProtocol {
         if (!settingsStore.read().mcpEnabled) return McpProtocol()
-        return McpProtocol(listOf(
+        val tools = listOf(
         McpTool(
             "phone.status",
             "Read DroidPilot phone-control status and granted capabilities.",
