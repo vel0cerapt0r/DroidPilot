@@ -8,14 +8,17 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.Process
 import android.util.Log
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class SandboxWorkerService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private val messenger by lazy {
         Messenger(Handler(Looper.getMainLooper()) { message ->
             if (message.what == MSG_RUN) {
@@ -53,7 +56,7 @@ class SandboxWorkerService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
-        executor.shutdownNow()
+        executor.shutdownNow()\n        watchdog.shutdownNow()
         super.onDestroy()
     }
 
