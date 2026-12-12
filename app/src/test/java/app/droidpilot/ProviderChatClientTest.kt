@@ -5,6 +5,14 @@ import org.junit.Test
 
 class ProviderChatClientTest {
     @Test
+    fun retriesBadRequestWithoutToolsOnlyOnceWhenToolsWereSent() {
+        assertEquals(true, shouldRetryWithoutTools(400, true, false))
+        assertEquals(false, shouldRetryWithoutTools(400, true, true))
+        assertEquals(false, shouldRetryWithoutTools(400, false, false))
+        assertEquals(false, shouldRetryWithoutTools(401, true, false))
+    }
+
+    @Test
     fun includesProviderErrorMessageForBadRequest() {
         val message = providerHttpErrorMessage(
             400,
