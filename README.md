@@ -26,8 +26,10 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
 - Only OpenAI-compatible provider chat format is currently supported. The sandbox currently runs Python only.
 
-## Get the APK
-Open the repository's Actions tab, select the latest successful **Android APK** run, then download the `DroidPilot-debug` artifact. Pull request builds run tests and compilation but do not publish APK artifacts.
+## Releases and APK downloads
+Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful build pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run tests and compilation but do not publish APK artifacts.
+
+The [Actions page](https://github.com/vel0cerapt0r/DroidPilot/actions) remains available for build logs and temporary artifacts. Releases are the recommended download location.
 
 ## Contributing
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. The project is released under the [MIT License](LICENSE).
