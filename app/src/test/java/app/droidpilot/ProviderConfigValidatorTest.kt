@@ -1,6 +1,8 @@
 package app.droidpilot
 
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
@@ -29,6 +31,21 @@ class ProviderConfigValidatorTest {
             )
         )
         assertTrue(errors.contains(ProviderConfigValidator.ERROR_INVALID_CLOUDFLARE_ACCOUNT_ID))
+    }
+
+    @Test
+    fun buildsCloudflareWorkersAiEndpointFromAccountId() {
+        assertEquals(
+            "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
+            CloudflareWorkersAi.endpoint("0123456789abcdef0123456789abcdef")
+        )
+    }
+
+    @Test
+    fun rejectsInvalidCloudflareAccountIdWhenBuildingEndpoint() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CloudflareWorkersAi.endpoint("bad-id")
+        }
     }
 
     @Test
