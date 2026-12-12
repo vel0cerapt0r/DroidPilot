@@ -154,6 +154,10 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                                         PluginPermission.FILES -> "файлы"
                                         PluginPermission.SCREEN_READ -> "чтение экрана"
                                         PluginPermission.DEVICE_CONTROL -> "управление устройством"
+                                        PluginPermission.CALENDAR_READ -> "чтение календаря"
+                                        PluginPermission.CALENDAR_WRITE -> "изменение календаря"
+                                        PluginPermission.CONTACTS_READ -> "чтение контактов"
+                                        PluginPermission.CONTACTS_WRITE -> "изменение контактов"
                                     }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -190,6 +194,20 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+        Text("Встроенные интеграции", style = MaterialTheme.typography.titleMedium)
+        BuiltInPluginCatalog.all.filter { catalogItem -> plugins.none { it.id == catalogItem.id } }.forEach { catalogItem ->
+            Card {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(catalogItem.name, style = MaterialTheme.typography.titleMedium)
+                    Text(catalogItem.description, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = {
+                        store.install(catalogItem.copy(enabled = false))
+                        plugins = store.list()
+                        status = "Интеграция добавлена. Перед использованием настройте подключение и разрешения."
+                    }) { Text("Добавить") }
+                }
+            }
+        }
         Text("Создать простой плагин-инструкцию", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(name, { name = it }, label = { Text("Название") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(description, { description = it }, label = { Text("Описание") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -213,6 +231,6 @@ fun PluginScreen(modifier: Modifier = Modifier) {
             enabled = name.isNotBlank() && description.isNotBlank() && instruction.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Создать плагин") }
-        Text("Импортируемые плагины устанавливаются выключенными. Сейчас поддерживается декларативный формат инструкций; исполняемый сторонний код не запускается.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Встроенные интеграции добавляются выключенными. Доступ к данным устройства и внешним сервисам будет запрашиваться отдельно; исполняемый сторонний код не запускается.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
