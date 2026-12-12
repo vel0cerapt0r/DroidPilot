@@ -4,18 +4,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,7 +25,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Section(val title: String) {
-    CHAT("Чат"), DEVICE("Телефон"), FILES("Файлы"), SETTINGS("Модели")
+    CHAT("Чат"), DEVICE("Телефон"), FILES("Файлы"), PLUGINS("Плагины"),
+    INSTRUCTIONS("Инструкции"), SETTINGS("Модели")
 }
 
 @Composable
@@ -43,6 +41,8 @@ private fun DroidPilotApp() {
                             Section.CHAT -> Icons.Default.Chat
                             Section.DEVICE -> Icons.Default.PhoneAndroid
                             Section.FILES -> Icons.Default.Folder
+                            Section.PLUGINS -> Icons.Default.Extension
+                            Section.INSTRUCTIONS -> Icons.Default.Description
                             Section.SETTINGS -> Icons.Default.Tune
                         }
                         NavigationBarItem(
@@ -59,6 +59,8 @@ private fun DroidPilotApp() {
                 Section.CHAT -> ChatScreen(Modifier.padding(padding))
                 Section.DEVICE -> PlaceholderScreen("Управление телефоном", "Здесь появятся просмотр экрана и действия через специальные возможности.", Modifier.padding(padding))
                 Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
+                Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
+                Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                 Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
             }
         }
