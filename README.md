@@ -1,11 +1,20 @@
 # DroidPilot
 
+<p align="center"><img src="assets/droidpilot-icon.svg" width="160" alt="DroidPilot app icon"></p>
+
 Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current milestone
 - Russian app shell with Chat, Phone, Files, Models, Plugins, Instructions and Python Sandbox sections.
 - Experimental Python code runner packaged with Chaquopy. Code is sent over Binder to a dedicated Android service declared with `android:isolatedProcess=true`; the UI applies source-size, output-size and execution-time limits.
 - OpenAI-compatible chat connection using the selected provider, including model function/tool calling routed through the embedded MCP runtime.
+- OpenAI-compatible and Anthropic Messages chat connections, including model function/tool calling routed through the embedded MCP runtime when supported by the selected model.
+- File attachments: common image formats, PDF, DOCX/XLSX/PPTX, OpenDocument, EPUB, RTF, text and structured data files, and text-bearing ZIP archives. Scanned PDF pages are rendered for Vision and can be processed by local Russian/English OCR.
+- Local Tesseract OCR for images and the first five pages of scanned PDFs. Language data is downloaded on first use and then used locally.
+- Video attachments are sampled into up to five timestamped keyframes. AAC audio tracks are extracted from supported video containers and can be transcribed through the configured OpenAI-compatible transcription endpoint.
+- Audio attachments can be transcribed through a separately configured OpenAI-compatible /audio/transcriptions model (for example, whisper-1).
+- Built-in DuckDuckGo web search and page opening tools for current information, with automatic search for time-sensitive questions.
+- Adaptive Android launcher icon with a custom compass/orbit design.
 - Embedded MCP JSON-RPC implementation (`initialize`, `ping`, `tools/list`, `tools/call`) runs inside DroidPilot; no external MCP server, tunnel or separate client is required for built-in phone tools.
 - Built-in phone MCP tools: status, read visible screen text, open Android Accessibility settings, tap, swipe, type text and Back action. Phone actions are individually permission-gated in a dedicated settings screen.
 - Add and remove OpenAI-compatible API providers; provider metadata is stored in private app preferences and API keys are encrypted with Android Keystore (AES/GCM).
@@ -24,7 +33,11 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - The Calendar, Contacts, Gmail, Documents and GitHub integrations remain catalog entries; their operational adapters and account setup are the next implementation stage. Phone MCP tools are implemented, but actual control requires the user to enable DroidPilot in Android Accessibility settings and separately enable each capability in DroidPilot. Gmail OAuth/API integration is not implemented yet. Phone action confirmation currently defaults to required and blocks mutating tool calls until the user explicitly disables that guard; an in-chat approval dialog is still pending. Screen capture/MediaProjection is not implemented yet. MCP tool calling requires a provider model which supports OpenAI-compatible function calling. The Python sandbox is an early implementation: isolated-process startup, Chaquopy compatibility, timeout recovery and filesystem behavior still require verification on physical Android devices. The first version does not provide project persistence or user-selected file access. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Current file import supports declarative JSON instruction plugins only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
 - Chat is non-streaming and conversation history is not persisted across app restarts.
-- Only OpenAI-compatible provider chat format is currently supported. The sandbox currently runs Python only.
+- Audio transcription requires a provider that implements OpenAI-compatible /audio/transcriptions and a separately configured transcription model. Anthropic Messages chat does not provide this transcription route.
+- Video understanding is currently based on up to five still frames, not continuous video playback. Video audio extraction currently supports AAC tracks; other codecs are reported and skipped. Audio files are limited to 12 MiB per transcription request.
+- OCR language files are downloaded from the official Tesseract data repository on first use; if the download is unavailable, the original image is still attached for a Vision-capable model.
+- Chat requests are non-streaming and conversation history is not persisted across app restarts. The sandbox currently runs Python only.
+- The current milestone has passed automated unit tests and APK compilation. Physical-device checks for media decoding, OCR, transcription providers, Accessibility and isolated Python execution are still pending.
 
 ## Releases and APK downloads
 Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful build pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run tests and compilation but do not publish APK artifacts.

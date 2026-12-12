@@ -126,7 +126,7 @@ object ChatAttachmentReader {
             }
             val audioBytes = tempFile.readBytes()
             return VideoAudioExtraction(
-                ChatAttachment(fileName + " — аудиодорожка", "audio/mp4",
+                ChatAttachment(fileName + ".audio.m4a", "audio/mp4",
                     dataBase64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP)),
                 null
             )
@@ -151,7 +151,8 @@ object ChatAttachmentReader {
                 ?.toLongOrNull() ?: error("Не удалось определить длительность видео")
             val timestamps = VideoFramePolicy.timestamps(durationMs)
             require(timestamps.isNotEmpty()) { "Видео пустое или не поддерживается" }
-            val audio = extractVideoAudioAttachment(context, uri, fileName)
+            val audio = runCatching { extractVideoAudioAttachment(context, uri, fileName) }
+                .getOrElse { VideoAudioExtraction(null, "Не удалось подготовить аудиодорожку: " + (it.message ?: "ошибка обработки")) }
             val result = mutableListOf(
                 ChatAttachment(
                     "$fileName — информация",
