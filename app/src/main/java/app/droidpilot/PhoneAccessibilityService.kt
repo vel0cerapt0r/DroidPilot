@@ -53,6 +53,42 @@ class PhoneAccessibilityService : AccessibilityService() {
         )
     }
 
+    fun readScreenText(): String? {
+        var captured: String? = null
+        val success = onServiceThread {
+            val root = rootInActiveWindow ?: return@onServiceThread false
+            try {
+                val output = StringBuilder()
+                collectVisibleText(root, output)
+                captured = output.toString().takeIf { it.isNotBlank() }
+                true
+            } finally {
+                root.recycle()
+            }
+        }
+        return if (success) captured else null
+    }
+
+    private fun collectVisibleText(node: AccessibilityNodeInfo, output: StringBuilder) {
+        if (output.length >= 8_000 || node.isPassword) return
+        listOf(node.text, node.contentDescription).forEach { value ->
+            val text = value?.toString()?.trim().orEmpty()
+            if (text.isNotBlank() && output.length < 8_000) {
+                if (output.isNotEmpty()) output.append('\\n')
+                output.append(text.take(8_000 - output.length))
+            }
+        }
+        for (index in 0 until node.childCount) {
+            if (output.length >= 8_000) break
+            val child = node.getChild(index) ?: continue
+            try {
+                collectVisibleText(child, output)
+            } finally {
+                child.recycle()
+            }
+        }
+    }
+
     fun typeText(text: String): Boolean = onServiceThread {
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@onServiceThread false
         try {
