@@ -3,14 +3,22 @@
 Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current milestone
-- Russian app shell with Chat, Phone, Files and Models sections.
-- Add and remove OpenAI-compatible API providers in the Models section.
-- Provider metadata is stored in private app preferences; API keys are encrypted with an AES/GCM key held by Android Keystore.
+- Russian app shell with Chat, Phone, Files, Models, Plugins and Instructions sections.
+- OpenAI-compatible chat connection using the selected provider.
+- Add and remove OpenAI-compatible API providers; provider metadata is stored in private app preferences and API keys are encrypted with Android Keystore (AES/GCM).
 - Connection check sends the key in an Authorization header to the provider's /models endpoint.
-- Provider endpoint validation and connection guard have unit tests.
+- Plugin registry for installed extension manifests, with enable/disable and removal.
+- Create user-owned instruction plugins. These are declarative instruction extensions, not executable code.
+- User instructions can be global, project-scoped or plugin-scoped, enabled/disabled, prioritized, and are composed into the chat system prompt when applicable.
+- Plugin manifests validate IDs and require HTTPS for remote API endpoints. Requested capabilities are represented explicitly; runtime permission enforcement and executable plugin isolation are not implemented yet.
+- Unit tests cover provider validation, chat payload parsing, plugin manifest validation and instruction composition.
 - GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
 
-The current provider screen is an initial management layer. It does not yet send chat messages to the selected model, support non-OpenAI API formats, or implement automatic routing.
+## Current limitations
+- Third-party plugin import/catalogue and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed.
+- Project-scoped instructions are modeled but project management UI is not implemented yet.
+- Chat is non-streaming and conversation history is not persisted across app restarts.
+- Only OpenAI-compatible provider chat format is currently supported.
 
 ## Get the APK
 Open the repository's Actions tab, select the latest successful **Android APK** run, then download the `DroidPilot-debug` artifact. Pull request builds run tests and compilation but do not publish APK artifacts.
@@ -19,13 +27,15 @@ Open the repository's Actions tab, select the latest successful **Android APK** 
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. The project is released under the [MIT License](LICENSE).
 
 ## Security
-Never commit API keys, passwords, signing credentials, or personal data. Provider secrets are planned to be stored on-device using Android Keystore-backed encryption.
+Never commit API keys, passwords, signing credentials, or personal data. Provider secrets are stored on-device using Android Keystore-backed encryption. Plugins must not receive device capabilities without explicit user consent.
 
 ## Roadmap
-1. Finish provider/model registry, editing, enable/disable and provider-specific API adapters.
-2. Connect chat to a selected provider with streaming and conversation persistence.
-3. Task routing, tool calls and confirmation policy.
-4. Screen capture and AccessibilityService controls.
-5. Storage Access Framework file operations.
-6. Fully on-device model runtime and model downloads.
-7. Usage accounting, budget controls and signed releases.
+1. Third-party plugin import/export, catalogue and signed package format.
+2. Plugin permission approval and isolated runtime for supported extension types.
+3. Instruction editing, import/export and project-specific profiles.
+4. Provider/model adapters, streaming and conversation persistence.
+5. Task routing, tool calls and confirmation policy.
+6. Screen capture and AccessibilityService controls.
+7. Storage Access Framework file operations.
+8. Fully on-device model runtime and model downloads.
+9. Usage accounting, budget controls and signed releases.
