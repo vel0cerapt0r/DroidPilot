@@ -2,6 +2,7 @@ package app.droidpilot
 
 import org.jsoup.Jsoup
 import java.net.URI
+import java.net.InetAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -47,6 +48,11 @@ object WebSearchClient {
 
     fun open(url: String): String {
         require(isSafePublicUrl(url)) { "Разрешены только публичные HTTPS-адреса сайтов" }
+        val host = URI(url.trim()).host ?: error("Некорректный адрес сайта")
+        val addresses = InetAddress.getAllByName(host)
+        require(addresses.isNotEmpty() && addresses.all { isPublicAddress(it) }) {
+            "Адрес сайта разрешается в локальную или служебную сеть; запрос заблокирован."
+        }
         val response = Jsoup.connect(url)
             .userAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .timeout(15_000)
@@ -94,6 +100,20 @@ object WebSearchClient {
             } else raw
         }.getOrNull() ?: return null
         return candidate.takeIf { isSafePublicUrl(it) }
+    }
+
+    internal fun isPublicAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+            address.isSiteLocalAddress || address.isMulticastAddress) return false
+        val bytes = address.address.map { it.toInt() and 0xff }
+        if (bytes.size == 16 && (bytes[0] and 0xfe) == 0xfc) return false
+        if (bytes.size == 4) {
+            val a = bytes[0]
+            val b = bytes[1]
+            if (a == 0 || a >= 224 || (a == 100 && b in 64..127) ||
+                (a == 192 && b == 0) || (a == 198 && b in 18..19)) return false
+        }
+        return true
     }
 
     internal fun isSafePublicUrl(value: String): Boolean = runCatching {
