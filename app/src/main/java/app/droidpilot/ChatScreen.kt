@@ -394,16 +394,42 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         IconButton(onClick = { showCode = !showCode }) {
                             Icon(Icons.Default.Code, contentDescription = "Открыть Python", tint = if (showCode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { historyItems = historyStore.list(); showHistory = true }) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    historyItems = withContext(Dispatchers.IO) { historyStore.list() }
+                                    showHistory = true
+                                }
+                            },
+                            enabled = !isSending
+                        ) {
                             Icon(Icons.Default.History, contentDescription = "История чатов")
                         }
-                        TextButton(onClick = {
-                            currentConversationId = ChatHistoryStore.newId()
-                            messages.clear()
-                            pendingAttachments.clear()
-                            status = null
-                            input = ""
-                        }) { Text("Новый чат") }
+                        TextButton(
+                            onClick = {
+                                val snapshot = messages.toList()
+                                scope.launch {
+                                    if (snapshot.isNotEmpty()) {
+                                        withContext(Dispatchers.IO) {
+                                            historyStore.save(
+                                                ChatConversation(
+                                                    currentConversationId,
+                                                    ChatHistoryStore.titleFor(snapshot),
+                                                    System.currentTimeMillis(),
+                                                    snapshot
+                                                )
+                                            )
+                                        }
+                                    }
+                                    currentConversationId = ChatHistoryStore.newId()
+                                    messages.clear()
+                                    pendingAttachments.clear()
+                                    status = null
+                                    input = ""
+                                }
+                            },
+                            enabled = !isSending
+                        ) { Text("Новый чат") }
                     }
                     FilledIconButton(
                         onClick = {
