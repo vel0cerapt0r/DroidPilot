@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,12 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
+    val modelIds = remember { mutableStateListOf<String>() }
+    val availableModelIds = remember { mutableStateListOf<String>() }
+    val draftModelIds = remember { mutableStateListOf<String>() }
+    var modelSearch by remember { mutableStateOf("") }
+    var modelPickerExpanded by remember { mutableStateOf(false) }
+    var isLoadingModels by remember { mutableStateOf(false) }
     var transcriptionModelId by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
@@ -216,9 +223,72 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         ) { Text("Сформировать endpoint Cloudflare Workers AI") }
         OutlinedTextField(
             value = modelId, onValueChange = { modelId = it },
-            label = { Text("ID модели") },
+            label = { Text("Выбранная модель / ID модели") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = !isLoadingModels,
+                onClick = {
+                    val providerId = editingProviderId
+                    isLoadingModels = true
+                    status = "Запрашиваю список моделей…"
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val key = apiKey.trim().takeIf { it.isNotBlank() }
+                                    ?: providerId?.let(store::readApiKey)
+                                    ?: error("Укажите API-ключ")
+                                val temporary = ProviderConfig(
+                                    name = name.ifBlank { "Provider" },
+                                    baseUrl = baseUrl.trim(),
+                                    modelId = modelId.trim().ifBlank { "pending-model" },
+                                    apiFormat = apiFormat
+                                )
+                                ProviderModelDiscovery.fetch(temporary, key)
+                            }
+                        }
+                        isLoadingModels = false
+                        result.onSuccess { discovered ->
+                            if (discovered.isEmpty()) {
+                                status = "Сервер ответил, но список моделей пуст. Можно добавить ID вручную."
+                            } else {
+                                val merged = ProviderModelPolicy.mergeModelIds(modelIds.toList(), discovered)
+                                availableModelIds.clear()
+                                availableModelIds.addAll(merged)
+                                status = "Получено моделей: ${discovered.size}. Отметьте нужные в списке моделей."
+                            }
+                        }.onFailure { status = "Не удалось получить модели: ${it.message}" }
+                    }
+                }
+            ) {
+                if (isLoadingModels) CircularProgressIndicator(modifier = Modifier.height(16.dp), strokeWidth = 2.dp)
+                else Text("Получить модели")
+            }
+            OutlinedButton(
+                onClick = {
+                    val id = modelId.trim()
+                    if (id.isNotBlank()) {
+                        val merged = ProviderModelPolicy.normalizeModelIds(availableModelIds.toList() + id)
+                        availableModelIds.clear()
+                        availableModelIds.addAll(merged)
+                        if (id !in modelIds) modelIds.add(id)
+                        status = "Модель добавлена и выбрана"
+                    }
+                }
+            ) { Text("Добавить ID") }
+        }
+        OutlinedButton(
+            onClick = {
+                draftModelIds.clear()
+                draftModelIds.addAll(modelIds)
+                modelSearch = ""
+                modelPickerExpanded = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = availableModelIds.isNotEmpty()
+        ) { Text("Выбрать модели (${modelIds.size} выбрано из ${availableModelIds.size})") }
         OutlinedTextField(
             value = transcriptionModelId, onValueChange = { transcriptionModelId = it },
             label = { Text("Модель транскрибации (необязательно)") },
@@ -237,9 +307,17 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         Button(
             onClick = {
                 val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
-                val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
-                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel, cloudflareAccountId.trim().takeIf { it.isNotBlank() }
-                ) ?: ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = formTranscriptionModel, cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() })
+                val configuredModels = ProviderModelPolicy.normalizeModelIds(modelIds.toList() + modelId.trim())
+                .filter(String::isNotBlank)
+            val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel,
+                    cloudflareAccountId.trim().takeIf { it.isNotBlank() }, configuredModels
+                ) ?: ProviderConfig(
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat,
+                    transcriptionModelId = formTranscriptionModel,
+                    cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() },
+                    modelIds = configuredModels
+                )
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
@@ -263,6 +341,9 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             }
                             name = ""
                             modelId = ""
+                            modelIds.clear()
+                            availableModelIds.clear()
+                            draftModelIds.clear()
                             transcriptionModelId = ""
                             cloudflareAccountId = ""
                             apiKey = ""
@@ -277,7 +358,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         if (editingProviderId != null) {
             TextButton(onClick = {
                 editingProviderId = null
-                name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""
+                name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""; modelIds.clear(); availableModelIds.clear(); draftModelIds.clear()
                 transcriptionModelId = ""; cloudflareAccountId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
                 validationMessage = null
             }) { Text("Отменить редактирование") }
@@ -302,7 +383,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(provider.name, style = MaterialTheme.typography.titleSmall)
-                            Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
+                            Text("Модели: " + provider.modelIds.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                             provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
                             provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
                             Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
@@ -314,6 +395,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 name = provider.name
                                 baseUrl = provider.baseUrl
                                 modelId = provider.modelId
+                                modelIds.clear(); modelIds.addAll(provider.modelIds)
+                                availableModelIds.clear(); availableModelIds.addAll(provider.modelIds)
                                 transcriptionModelId = provider.transcriptionModelId.orEmpty()
                                 cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
                                 apiFormat = provider.apiFormat
@@ -385,6 +468,65 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         )
     }
 
+    if (modelPickerExpanded) {
+        val visibleModels = availableModelIds.filter { it.contains(modelSearch.trim(), ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { modelPickerExpanded = false },
+            title = { Text("Выбор моделей") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Отметьте галочками модели, которые будут добавлены провайдеру.", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = modelSearch,
+                        onValueChange = { modelSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Поиск моделей") }
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${draftModelIds.size} выбрано", style = MaterialTheme.typography.labelMedium)
+                        TextButton(onClick = {
+                            val updated = ProviderModelPolicy.selectVisible(draftModelIds.toList(), visibleModels)
+                            draftModelIds.clear()
+                            draftModelIds.addAll(updated)
+                        }) { Text("Выбрать все") }
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        visibleModels.forEach { id ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Checkbox(
+                                    checked = id in draftModelIds,
+                                    onCheckedChange = {
+                                        val updated = ProviderModelPolicy.toggleSelection(draftModelIds.toList(), id)
+                                        draftModelIds.clear()
+                                        draftModelIds.addAll(updated)
+                                    }
+                                )
+                                Text(id, modifier = Modifier.weight(1f).padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (visibleModels.isEmpty()) Text("Модели не найдены", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    modelIds.clear()
+                    modelIds.addAll(ProviderModelPolicy.normalizeModelIds(draftModelIds.toList()))
+                    if (modelId !in modelIds) modelId = modelIds.firstOrNull().orEmpty()
+                    modelPickerExpanded = false
+                    status = "Выбрано моделей: ${modelIds.size}"
+                }) { Text("Применить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { modelPickerExpanded = false }) { Text("Отмена") }
+            }
+        )
+    }
+
     if (showImportConfirm && pendingImport != null) {
         AlertDialog(
             onDismissRequest = { showImportConfirm = false; pendingImport = null },
@@ -406,7 +548,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 defaultProviderId = store.defaultProviderId()
                                 selectedId = defaultProviderId ?: providers.firstOrNull()?.id
                                 editingProviderId = null
-                                name = ""; modelId = ""; transcriptionModelId = ""; apiKey = ""
+                                name = ""; modelId = ""; modelIds.clear(); availableModelIds.clear(); draftModelIds.clear(); transcriptionModelId = ""; apiKey = ""
                                 status = "Резервная копия успешно импортирована"
                             }.onFailure { status = "Импорт не выполнен: ${it.message}" }
                         }

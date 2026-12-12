@@ -54,6 +54,11 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     val store = remember(context) { ProviderStore(context) }
     val historyStore = remember(context) { ChatHistoryStore(context) }
     val scope = rememberCoroutineScope()
+    val configuredProviders = remember(store) { mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) } }
+    var activeProviderId by remember { mutableStateOf(store.defaultProvider()?.id) }
+    var activeModelId by remember { mutableStateOf(store.defaultProvider()?.modelId.orEmpty()) }
+    var providerMenuExpanded by remember { mutableStateOf(false) }
+    var chatModelMenuExpanded by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var currentConversationId by remember { mutableStateOf(ChatHistoryStore.newId()) }
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
@@ -142,6 +147,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
         }
     }
     var isSending by remember { mutableStateOf(false) }
+    var isGeneratingImage by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf("print('Привет из DroidPilot!')\n\nfor i in range(3):\n    print(i)") }
     var codeOutput by remember { mutableStateOf<String?>(null) }
@@ -225,17 +231,60 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
-        val provider = store.defaultProvider()
+        val provider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+            ?: store.defaultProvider()?.also { activeProviderId = it.id; activeModelId = it.modelId }
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
-                    Text(provider?.modelId ?: "Добавьте API в разделе «Модели и API»", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(0.dp)) {
+                            Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
+                        }
+                        DropdownMenu(expanded = providerMenuExpanded, onDismissRequest = { providerMenuExpanded = false }) {
+                            configuredProviders.filter { it.enabled }.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item.name) },
+                                    onClick = {
+                                        activeProviderId = item.id
+                                        activeModelId = ProviderModelPolicy.resolveSelection(item.modelIds, item.modelId).orEmpty()
+                                        store.setDefaultProvider(item.id)
+                                        providerMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { chatModelMenuExpanded = true },
+                            enabled = provider != null && provider.modelIds.isNotEmpty(),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(activeModelId.ifBlank { "Модель не выбрана" }, style = MaterialTheme.typography.labelSmall)
+                        }
+                        DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
+                            provider?.modelIds?.forEach { model ->
+                                DropdownMenuItem(
+                                    text = { Text(model) },
+                                    onClick = {
+                                        activeModelId = model
+                                        val updated = provider.copy(
+                                            modelId = model,
+                                            modelIds = ProviderModelPolicy.normalizeModelIds(provider.modelIds + model)
+                                        )
+                                        store.saveProvider(updated)
+                                        val index = configuredProviders.indexOfFirst { it.id == updated.id }
+                                        if (index >= 0) configuredProviders[index] = updated
+                                        store.setDefaultProvider(updated.id)
+                                        chatModelMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -383,10 +432,113 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                     onValueChange = { input = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Сообщение для DroidPilot…") },
-                    enabled = !isSending,
+                    enabled = !isSending && !isGeneratingImage,
                     maxLines = 5,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = input.isNotBlank() && !isSending && !isGeneratingImage,
+                        onClick = {
+                            val selectedProvider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+                                ?: store.defaultProvider()
+                            val prompt = input.trim()
+                            if (selectedProvider == null) {
+                                status = "Сначала добавьте и выберите провайдера"
+                            } else if (!ImageApiEndpoints.supportsImageApi(selectedProvider.apiFormat)) {
+                                status = "Этот формат API не поддерживает генерацию изображений"
+                            } else if (activeModelId.isBlank() && selectedProvider.modelId.isBlank()) {
+                                status = "Выберите модель для генерации изображений"
+                            } else {
+                                input = ""
+                                isGeneratingImage = true
+                                status = "Генерирую изображение…"
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val key = store.readApiKey(selectedProvider.id)
+                                                ?: error("Для провайдера не найден API-ключ")
+                                            val imageBytes = ImageGenerationClient.generate(
+                                                selectedProvider.copy(modelId = activeModelId.ifBlank { selectedProvider.modelId }),
+                                                key,
+                                                prompt
+                                            )
+                                            val file = generatedFileStore.create(
+                                                "droidpilot-image-${System.currentTimeMillis()}.png",
+                                                "image/png",
+                                                imageBytes
+                                            )
+                                            val workspaceMessage = runCatching {
+                                                WorkspaceStore(context).saveGeneratedFile(file, imageBytes)
+                                            }.fold(
+                                                onSuccess = { saved -> saved?.let { " Сохранено в рабочую папку: $it." } ?: " Рабочая папка не выбрана; файл доступен в чате." },
+                                                onFailure = { " Не удалось скопировать в рабочую папку: ${it.message}. Файл доступен в чате." }
+                                            )
+                                            file to workspaceMessage
+                                        }
+                                    }
+                                    result.onSuccess { (file, workspaceMessage) ->
+                                        messages.add(ChatMessage("assistant", "Изображение создано.$workspaceMessage", generatedFiles = listOf(file)))
+                                        status = null
+                                    }.onFailure { status = "Генерация изображения не удалась: ${it.message}" }
+                                    isGeneratingImage = false
+                                }
+                            }
+                        }
+                    ) { Text(if (isGeneratingImage) "Генерация…" else "Создать изображение") }
+                    TextButton(
+                        enabled = pendingAttachments.any { it.mimeType.startsWith("image/") && it.dataBase64 != null } &&
+                            input.isNotBlank() && !isSending && !isGeneratingImage,
+                        onClick = {
+                            val selectedProvider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+                                ?: store.defaultProvider()
+                            val sourceImage = pendingAttachments.firstOrNull { it.mimeType.startsWith("image/") && it.dataBase64 != null }
+                            val prompt = input.trim()
+                            if (selectedProvider == null || sourceImage == null) {
+                                status = "Выберите провайдера и прикрепите исходное изображение"
+                            } else if (!ImageApiEndpoints.supportsImageApi(selectedProvider.apiFormat)) {
+                                status = "Этот формат API не поддерживает редактирование изображений"
+                            } else {
+                                input = ""
+                                isGeneratingImage = true
+                                status = "Редактирую изображение…"
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val key = store.readApiKey(selectedProvider.id)
+                                                ?: error("Для провайдера не найден API-ключ")
+                                            val sourceBytes = android.util.Base64.decode(sourceImage.dataBase64, android.util.Base64.DEFAULT)
+                                            val imageBytes = ImageGenerationClient.edit(
+                                                selectedProvider.copy(modelId = activeModelId.ifBlank { selectedProvider.modelId }),
+                                                key,
+                                                prompt,
+                                                sourceBytes,
+                                                sourceImage.mimeType
+                                            )
+                                            val file = generatedFileStore.create(
+                                                "droidpilot-edited-${System.currentTimeMillis()}.png",
+                                                "image/png",
+                                                imageBytes
+                                            )
+                                            val workspaceMessage = runCatching {
+                                                WorkspaceStore(context).saveGeneratedFile(file, imageBytes)
+                                            }.fold(
+                                                onSuccess = { saved -> saved?.let { " Сохранено в рабочую папку: $it." } ?: " Рабочая папка не выбрана; файл доступен в чате." },
+                                                onFailure = { " Не удалось скопировать в рабочую папку: ${it.message}. Файл доступен в чате." }
+                                            )
+                                            file to workspaceMessage
+                                        }
+                                    }
+                                    result.onSuccess { (file, workspaceMessage) ->
+                                        messages.add(ChatMessage("assistant", "Изображение отредактировано.$workspaceMessage", generatedFiles = listOf(file)))
+                                        status = null
+                                    }.onFailure { status = "Редактирование изображения не удалось: ${it.message}" }
+                                    isGeneratingImage = false
+                                }
+                            }
+                        }
+                    ) { Text("Редактировать вложение") }
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row {
@@ -449,6 +601,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                     if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val recentMessages = messages.takeLast(20).toList()
+                                val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
+                                val selectedModelForRequest = activeModelId
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         runCatching {
@@ -463,12 +617,13 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                                 searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\n$it")) }
                                                 addAll(recentMessages)
                                             }
-                                            val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
+                                            val activeProvider = selectedProviderForRequest
+                                                ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
                                             else ProviderChatClient.send(
                                         activeProvider.baseUrl,
-                                        activeProvider.modelId,
+                                        selectedModelForRequest.ifBlank { activeProvider.modelId },
                                         key,
                                         requestMessages,
                                         EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(),
