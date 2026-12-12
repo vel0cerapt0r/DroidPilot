@@ -55,6 +55,9 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var name by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
+    val modelIds = remember { mutableStateListOf<String>() }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
+    var isLoadingModels by remember { mutableStateOf(false) }
     var transcriptionModelId by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
@@ -216,9 +219,73 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         ) { Text("Сформировать endpoint Cloudflare Workers AI") }
         OutlinedTextField(
             value = modelId, onValueChange = { modelId = it },
-            label = { Text("ID модели") },
+            label = { Text("Выбранная модель / ID модели") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                enabled = !isLoadingModels,
+                onClick = {
+                    val providerId = editingProviderId
+                    isLoadingModels = true
+                    status = "Запрашиваю список моделей…"
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val key = apiKey.trim().takeIf { it.isNotBlank() }
+                                    ?: providerId?.let(store::readApiKey)
+                                    ?: error("Укажите API-ключ")
+                                val temporary = ProviderConfig(
+                                    name = name.ifBlank { "Provider" },
+                                    baseUrl = baseUrl.trim(),
+                                    modelId = modelId.trim().ifBlank { "pending-model" },
+                                    apiFormat = apiFormat
+                                )
+                                ProviderModelDiscovery.fetch(temporary, key)
+                            }
+                        }
+                        isLoadingModels = false
+                        result.onSuccess { discovered ->
+                            if (discovered.isEmpty()) {
+                                status = "Сервер ответил, но список моделей пуст. Можно добавить ID вручную."
+                            } else {
+                                val merged = ProviderModelPolicy.mergeModelIds(modelIds.toList(), discovered)
+                                modelIds.clear()
+                                modelIds.addAll(merged)
+                                if (modelId.isBlank()) modelId = discovered.first()
+                                status = "Получено моделей: ${discovered.size}"
+                            }
+                        }.onFailure { status = "Не удалось получить модели: ${it.message}" }
+                    }
+                }
+            ) {
+                if (isLoadingModels) CircularProgressIndicator(modifier = Modifier.height(16.dp), strokeWidth = 2.dp)
+                else Text("Получить модели")
+            }
+            OutlinedButton(
+                onClick = {
+                    val id = modelId.trim()
+                    if (id.isNotBlank()) {
+                        modelIds.addAll(ProviderModelPolicy.normalizeModelIds(modelIds.toList() + id))
+                        status = "Модель добавлена в список"
+                    }
+                }
+            ) { Text("Добавить ID") }
+        }
+        if (modelIds.isNotEmpty()) {
+            TextButton(onClick = { modelMenuExpanded = true }) {
+                Text("Модели провайдера (${modelIds.size}) · выбрать")
+            }
+            DropdownMenu(expanded = modelMenuExpanded, onDismissRequest = { modelMenuExpanded = false }) {
+                modelIds.forEach { id ->
+                    DropdownMenuItem(
+                        text = { Text(id) },
+                        onClick = { modelId = id; modelMenuExpanded = false }
+                    )
+                }
+            }
+        }
         OutlinedTextField(
             value = transcriptionModelId, onValueChange = { transcriptionModelId = it },
             label = { Text("Модель транскрибации (необязательно)") },
@@ -237,9 +304,17 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         Button(
             onClick = {
                 val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
-                val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
-                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel, cloudflareAccountId.trim().takeIf { it.isNotBlank() }
-                ) ?: ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = formTranscriptionModel, cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() })
+                val configuredModels = ProviderModelPolicy.normalizeModelIds(modelIds.toList() + modelId.trim())
+                .filter(String::isNotBlank)
+            val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel,
+                    cloudflareAccountId.trim().takeIf { it.isNotBlank() }, configuredModels
+                ) ?: ProviderConfig(
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat,
+                    transcriptionModelId = formTranscriptionModel,
+                    cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() },
+                    modelIds = configuredModels
+                )
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
@@ -263,6 +338,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             }
                             name = ""
                             modelId = ""
+                            modelIds.clear()
                             transcriptionModelId = ""
                             cloudflareAccountId = ""
                             apiKey = ""
@@ -277,7 +353,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         if (editingProviderId != null) {
             TextButton(onClick = {
                 editingProviderId = null
-                name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""
+                name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""; modelIds.clear()
                 transcriptionModelId = ""; cloudflareAccountId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
                 validationMessage = null
             }) { Text("Отменить редактирование") }
@@ -314,6 +390,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 name = provider.name
                                 baseUrl = provider.baseUrl
                                 modelId = provider.modelId
+                                modelIds.clear(); modelIds.addAll(provider.modelIds)
                                 transcriptionModelId = provider.transcriptionModelId.orEmpty()
                                 cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
                                 apiFormat = provider.apiFormat
@@ -406,7 +483,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 defaultProviderId = store.defaultProviderId()
                                 selectedId = defaultProviderId ?: providers.firstOrNull()?.id
                                 editingProviderId = null
-                                name = ""; modelId = ""; transcriptionModelId = ""; apiKey = ""
+                                name = ""; modelId = ""; modelIds.clear(); transcriptionModelId = ""; apiKey = ""
                                 status = "Резервная копия успешно импортирована"
                             }.onFailure { status = "Импорт не выполнен: ${it.message}" }
                         }
