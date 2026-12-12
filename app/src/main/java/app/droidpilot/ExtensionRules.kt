@@ -2,8 +2,22 @@ package app.droidpilot
 
 import java.util.UUID
 
-enum class PluginKind { INSTRUCTION, REMOTE_API }
-enum class PluginPermission { NETWORK, FILES, SCREEN_READ, DEVICE_CONTROL }
+enum class PluginKind { INSTRUCTION, REMOTE_API, BUILTIN }
+enum class PluginIntegration { CALENDAR, CONTACTS, EMAIL, DOCUMENTS, GITHUB }
+enum class PluginPermission {
+    NETWORK, FILES, SCREEN_READ, DEVICE_CONTROL,
+    CALENDAR_READ, CALENDAR_WRITE, CONTACTS_READ, CONTACTS_WRITE
+}
+
+object BuiltInPluginCatalog {
+    val all = listOf(
+        PluginManifest("droidpilot.calendar", "Календарь", "1.0.0", "Просмотр и управление событиями календаря Android.", "DroidPilot", PluginKind.BUILTIN, requestedPermissions = setOf(PluginPermission.CALENDAR_READ, PluginPermission.CALENDAR_WRITE), enabled = false, integration = PluginIntegration.CALENDAR),
+        PluginManifest("droidpilot.contacts", "Контакты", "1.0.0", "Поиск, просмотр и управление контактами устройства.", "DroidPilot", PluginKind.BUILTIN, requestedPermissions = setOf(PluginPermission.CONTACTS_READ, PluginPermission.CONTACTS_WRITE), enabled = false, integration = PluginIntegration.CONTACTS),
+        PluginManifest("droidpilot.email", "Электронная почта", "1.0.0", "Подключение почтового сервиса, поиск и отправка писем.", "DroidPilot", PluginKind.BUILTIN, requestedPermissions = setOf(PluginPermission.NETWORK), enabled = false, integration = PluginIntegration.EMAIL),
+        PluginManifest("droidpilot.documents", "Документы", "1.0.0", "Чтение, создание и преобразование документов разных форматов.", "DroidPilot", PluginKind.BUILTIN, requestedPermissions = setOf(PluginPermission.FILES), enabled = false, integration = PluginIntegration.DOCUMENTS),
+        PluginManifest("droidpilot.github", "GitHub", "1.0.0", "Работа с репозиториями, файлами, Issues и Pull Requests через GitHub API.", "DroidPilot", PluginKind.BUILTIN, requestedPermissions = setOf(PluginPermission.NETWORK), enabled = false, integration = PluginIntegration.GITHUB)
+    )
+}
 
 data class PluginManifest(
     val id: String,
@@ -14,7 +28,8 @@ data class PluginManifest(
     val kind: PluginKind,
     val endpoint: String? = null,
     val requestedPermissions: Set<PluginPermission> = emptySet(),
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val integration: PluginIntegration? = null
 )
 
 object PluginManifestValidator {
@@ -30,7 +45,9 @@ object PluginManifestValidator {
         if (plugin.version.isBlank()) add(ERROR_VERSION)
         if (plugin.requestedPermissions.any { it !in PluginPermission.entries }) add(ERROR_PERMISSION)
         if (plugin.kind == PluginKind.REMOTE_API && !isHttps(plugin.endpoint)) add(ERROR_ENDPOINT)
-        if (plugin.kind == PluginKind.INSTRUCTION && plugin.endpoint != null) add(ERROR_ENDPOINT)
+        if (plugin.kind != PluginKind.REMOTE_API && plugin.endpoint != null) add(ERROR_ENDPOINT)
+        if (plugin.kind == PluginKind.BUILTIN && plugin.integration == null) add("integration_required")
+        if (plugin.kind != PluginKind.BUILTIN && plugin.integration != null) add("unexpected_integration")
     }
 
     private fun isHttps(value: String?): Boolean = runCatching {
