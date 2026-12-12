@@ -8,6 +8,7 @@ class PhoneControlPolicyTest {
     @Test
     fun phoneActionsAreDisabledByDefault() {
         val settings = PhoneControlSettings()
+        assertFalse(PhoneControlPolicy.isAllowed(settings, PhoneAction.READ_SCREEN))
         assertFalse(PhoneControlPolicy.isAllowed(settings, PhoneAction.TAP))
         assertFalse(PhoneControlPolicy.isAllowed(settings, PhoneAction.TYPE_TEXT))
         assertFalse(PhoneControlPolicy.isAllowed(settings, PhoneAction.PRESS_BACK))
