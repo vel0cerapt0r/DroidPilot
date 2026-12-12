@@ -56,7 +56,8 @@ class SandboxWorkerService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
-        executor.shutdownNow()\n        watchdog.shutdownNow()
+        executor.shutdownNow()
+        watchdog.shutdownNow()
         super.onDestroy()
     }
 
