@@ -37,6 +37,20 @@ class AudioTranscriptionClientTest {
     }
 
     @Test
+    fun stripsControlCharactersFromModelIdBeforeWritingMultipartField() {
+        val body = AudioTranscriptionClient.buildMultipartBody(
+            modelId = "whisper-1\\r\\nContent-Disposition: form-data; name=\\"unexpected\\"",
+            fileName = "voice.mp3",
+            mimeType = "audio/mpeg",
+            fileBytes = byteArrayOf(1),
+            boundary = "safe-boundary"
+        )
+        val text = body.toString(Charsets.ISO_8859_1)
+        assertTrue(text.contains("whisper-1Content-Disposition: form-data; name=\\"unexpected\\""))
+        assertTrue(!text.contains("whisper-1\\r\\n"))
+    }
+
+    @Test
     fun buildsTranscriptionEndpointFromBaseUrl() {
         assertTrue(AudioTranscriptionClient.transcriptionEndpoint("https://api.example.com/v1/") ==
             "https://api.example.com/v1/audio/transcriptions")
