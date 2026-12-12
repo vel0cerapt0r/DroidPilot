@@ -7,6 +7,12 @@ import org.junit.Test
 
 class ChatAttachmentCodecTest {
     @Test
+    fun estimatesAttachmentPayloadSize() {
+        assertEquals(6L, ChatAttachment("image.jpg", "image/jpeg", dataBase64 = "aGVsbG8=").payloadSizeBytes())
+        assertEquals(34L, ChatAttachment("notes.txt", "text/plain", extractedText = "Содержимое документа").payloadSizeBytes())
+    }
+
+    @Test
     fun encodesImageAsOpenAiVisionContentPart() {
         val json = JsonParser.parseString(
             ChatCompletionCodec.requestJson(
