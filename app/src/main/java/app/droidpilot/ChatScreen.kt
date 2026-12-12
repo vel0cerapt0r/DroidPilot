@@ -96,7 +96,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                         val systemPrompt = buildString {
                             append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу.")
                             if (customInstructions.isNotBlank()) {
-                                append("\\n\\nПользовательские инструкции:\\n")
+                                append("\n\nПользовательские инструкции:\n")
                                 append(customInstructions)
                             }
                         }
