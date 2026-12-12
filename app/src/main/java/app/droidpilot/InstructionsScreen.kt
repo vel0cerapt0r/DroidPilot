@@ -65,7 +65,7 @@ fun InstructionsScreen(modifier: Modifier = Modifier) {
         OutlinedTextField(content, { content = it }, label = { Text("Текст инструкции") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         OutlinedTextField(
             value = priorityText,
-            onValueChange = { value -> if (value.all(Char::isDigit)) priorityText = value },
+            onValueChange = { value -> if (value.all { it.isDigit() }) priorityText = value },
             label = { Text("Приоритет") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
