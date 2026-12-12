@@ -42,7 +42,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showCode by remember { mutableStateOf(false) }
-    var source by remember { mutableStateOf("print('Привет из DroidPilot!')\\n\\nfor i in range(3):\\n    print(i)") }
+    var source by remember { mutableStateOf("print('Привет из DroidPilot!')\n\nfor i in range(3):\n    print(i)") }
     var codeOutput by remember { mutableStateOf<String?>(null) }
     var runningCode by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
@@ -56,8 +56,8 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                 val parsed = runCatching { JSONObject(raw) }.getOrNull()
                 val success = parsed?.optString("status", "error") == "success"
                 val resultText = parsed?.optString("output", raw) ?: raw
-                codeOutput = (if (success) "Выполнено" else "Ошибка") + "\\n" + resultText
-                messages.add(ChatMessage("assistant", "Результат выполнения Python:\\n$resultText"))
+                codeOutput = (if (success) "Выполнено" else "Ошибка") + "\n" + resultText
+                messages.add(ChatMessage("assistant", "Результат выполнения Python:\n$resultText"))
                 runningCode = false
             }
             true
@@ -234,7 +234,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                 val customInstructions = InstructionComposer.compose(InstructionStore(context).list(), activePluginIds = enabledPluginIds)
                                 val systemPrompt = buildString {
                                     append("Ты — DroidPilot, русскоязычный помощник. Отвечай ясно и по делу. При необходимости используй встроенные MCP-инструменты управления телефоном. Не утверждай, что действие выполнено, если инструмент вернул ошибку.")
-                                    if (customInstructions.isNotBlank()) append("\\n\\nПользовательские инструкции:\\n$customInstructions")
+                                    if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                 }
                                 val requestMessages = listOf(ChatMessage("system", systemPrompt)) + messages.takeLast(20)
                                 scope.launch {
