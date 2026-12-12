@@ -37,9 +37,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
 
-@Composable
 private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
 
+@Composable
 fun ChatScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
