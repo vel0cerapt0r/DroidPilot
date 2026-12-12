@@ -16,6 +16,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +52,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
+    var apiFormat by remember { mutableStateOf(ProviderApiFormat.OPENAI) }
+    var formatMenuExpanded by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(store.defaultProviderId() ?: providers.firstOrNull()?.id) }
     var defaultProviderId by remember { mutableStateOf(store.defaultProviderId()) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -64,7 +68,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Провайдеры API", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Добавьте OpenAI-совместимый API. Ключ хранится в зашифрованном виде через Android Keystore.",
+            "OpenAI-compatible и Anthropic Messages API. Остальные совместимые провайдеры подключаются через OpenAI-compatible. Ключ хранится зашифрованным.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -74,6 +78,22 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             label = { Text("Название провайдера") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Column {
+            Text("Формат API", style = MaterialTheme.typography.labelMedium)
+            TextButton(onClick = { formatMenuExpanded = true }) {
+                Text(ProviderApiFormat.label(apiFormat))
+            }
+            DropdownMenu(expanded = formatMenuExpanded, onDismissRequest = { formatMenuExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("OpenAI-compatible") },
+                    onClick = { apiFormat = ProviderApiFormat.OPENAI; formatMenuExpanded = false }
+                )
+                DropdownMenuItem(
+                    text = { Text("Anthropic Messages") },
+                    onClick = { apiFormat = ProviderApiFormat.ANTHROPIC; formatMenuExpanded = false }
+                )
+            }
+        }
         OutlinedTextField(
             value = baseUrl, onValueChange = { baseUrl = it },
             label = { Text("Base URL") },
@@ -94,7 +114,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
 
         Button(
             onClick = {
-                val config = ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim())
+                val config = ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat)
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
@@ -148,6 +168,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             Column(Modifier.weight(1f)) {
                                 Text(provider.name, style = MaterialTheme.typography.titleSmall)
                                 Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
+                                Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
                                 Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
                             }
                             Column {
