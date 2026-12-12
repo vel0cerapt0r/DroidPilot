@@ -57,6 +57,9 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                 } ?: error("Не удалось прочитать файл")
                 val packageData = PluginPackageCodec.decode(source)
                 val safeManifest = packageData.manifest.copy(enabled = false)
+                require(store.list().none { it.id == safeManifest.id }) {
+                    "Плагин с таким идентификатором уже установлен"
+                }
                 store.install(safeManifest)
                 if (safeManifest.kind == PluginKind.INSTRUCTION) {
                     instructionStore.save(
@@ -92,6 +95,20 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                         Text(plugin.name, style = MaterialTheme.typography.titleMedium)
                         Text("${plugin.description} · v${plugin.version}", style = MaterialTheme.typography.bodySmall)
                         Text(if (plugin.enabled) "Включён" else "Отключён", style = MaterialTheme.typography.labelSmall)
+                        if (plugin.requestedPermissions.isNotEmpty()) {
+                            Text(
+                                "Запрашиваемые возможности: " + plugin.requestedPermissions.joinToString { permission ->
+                                    when (permission) {
+                                        PluginPermission.NETWORK -> "сеть"
+                                        PluginPermission.FILES -> "файлы"
+                                        PluginPermission.SCREEN_READ -> "чтение экрана"
+                                        PluginPermission.DEVICE_CONTROL -> "управление устройством"
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
                                 store.setEnabled(plugin.id, !plugin.enabled)
