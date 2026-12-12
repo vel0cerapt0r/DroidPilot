@@ -31,7 +31,7 @@ class PluginPackageCodecTest {
 
     @Test
     fun rejectsPackageWithInvalidManifest() {
-        val encoded = PluginPackageCodec.encode(manifest.copy(id = "../bad"), "test", validate = false)
+        val encoded = PluginPackageCodec.encode(manifest, "test").replace("com.example.reading", "../bad")
         assertThrows(IllegalArgumentException::class.java) {
             PluginPackageCodec.decode(encoded)
         }
@@ -39,7 +39,7 @@ class PluginPackageCodecTest {
 
     @Test
     fun rejectsInstructionPackageWithoutInstruction() {
-        val encoded = PluginPackageCodec.encode(manifest, "", validate = false)
+        val encoded = PluginPackageCodec.encode(manifest, "test").replace("test", "")
         assertThrows(IllegalArgumentException::class.java) {
             PluginPackageCodec.decode(encoded)
         }
