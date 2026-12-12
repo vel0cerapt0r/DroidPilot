@@ -21,7 +21,8 @@ object ProviderChatClient {
         modelId: String,
         apiKey: String,
         messages: List<ChatMessage>,
-        mcpProtocol: McpProtocol? = null
+        mcpProtocol: McpProtocol? = null,
+        apiFormat: String = ProviderApiFormat.OPENAI
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
@@ -29,9 +30,12 @@ object ProviderChatClient {
         val conversation = messages.toMutableList()
         val tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
-            val response = post(baseUrl, modelId, apiKey, conversation, tools)
+            val response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat)
             if (!response.success) return ChatApiResult(false, message = response.message)
-            val turn = runCatching { ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty()) }
+            val turn = runCatching {
+                if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
+                else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
+            }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ") }
 
             if (turn.toolCalls.isEmpty()) {
@@ -91,17 +95,26 @@ object ProviderChatClient {
         modelId: String,
         apiKey: String,
         messages: List<ChatMessage>,
-        tools: List<JsonObject>
+        tools: List<JsonObject>,
+        apiFormat: String
     ): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
-            val body = ChatCompletionCodec.requestJson(modelId, messages, tools)
-            connection = (URL(baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection).apply {
+            val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
+            val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools)
+                else ChatCompletionCodec.requestJson(modelId, messages, tools)
+            val endpoint = if (anthropic) "/messages" else "/chat/completions"
+            connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
                 readTimeout = 90_000
                 doOutput = true
-                setRequestProperty("Authorization", "Bearer $apiKey")
+                if (anthropic) {
+                    setRequestProperty("x-api-key", apiKey)
+                    setRequestProperty("anthropic-version", "2023-06-01")
+                } else {
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                }
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
             }
@@ -112,7 +125,7 @@ object ProviderChatClient {
             if (status !in 200..299) {
                 val message = when (status) {
                     401, 403 -> "Провайдер отклонил API-ключ или доступ (HTTP $status)"
-                    404 -> "Endpoint /chat/completions не найден (HTTP 404)"
+                    404 -> "Endpoint $endpoint не найден (HTTP 404)"
                     429 -> "Превышен лимит запросов провайдера (HTTP 429)"
                     else -> "Ошибка провайдера HTTP $status"
                 }
