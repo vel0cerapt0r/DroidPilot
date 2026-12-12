@@ -79,7 +79,7 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                         )
                                         attachment.copy(
                                             dataBase64 = null,
-                                            extractedText = "Транскрипция аудио (\${attachment.fileName}):\n\$transcript"
+                                            extractedText = "Транскрипция аудио (${attachment.fileName}):\n$transcript"
                                         )
                                     } else attachment
                                 }
