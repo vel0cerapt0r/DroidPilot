@@ -25,7 +25,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - User instructions can be created, edited, enabled/disabled, prioritized, and composed into the chat system prompt. Global and plugin-scoped instructions are exposed in the UI; project-scoped filtering is implemented in the core composer but awaits project-management UI.
 - Plugin manifests validate IDs and require HTTPS for remote API endpoints. Requested capabilities are represented explicitly; runtime permission enforcement and executable plugin isolation are not implemented yet.
 - Unit tests cover provider validation, chat payload parsing, plugin manifest validation and instruction composition.
-- GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
+- GitHub Actions runs unit tests on pushes and pull requests. Main-branch releases are built as release APKs and signed with a persistent keystore supplied through GitHub Actions Secrets. The same keystore must be retained for every future update.
 
 ## Current limitations
 - HTTPS URL import currently accepts declarative instruction packages only. Redirects are rejected, downloads are size-limited, and packages are not cryptographically signed yet.
@@ -38,7 +38,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - The current milestone has passed automated unit tests and APK compilation. Physical-device checks for media decoding, OCR, transcription providers, Accessibility and isolated Python execution are still pending.
 
 ## Releases and APK downloads
-Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful build pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run tests and compilation but do not publish APK artifacts.
+Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful signed release pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run tests and compilation but do not publish APK artifacts.
 
 The [Actions page](https://github.com/vel0cerapt0r/DroidPilot/actions) remains available for build logs and temporary artifacts. Releases are the recommended download location.
 
