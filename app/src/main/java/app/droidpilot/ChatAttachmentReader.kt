@@ -51,8 +51,8 @@ object ChatAttachmentReader {
 
         return when {
             mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp") -> {
-                val normalized = normalizeImage(bytes, mime)
-                listOf(ChatAttachment(name, normalized.first, dataBase64 = Base64.encodeToString(normalized.second, Base64.NO_WRAP)))
+                val normalized = normalizeImage(context, bytes, mime)
+                listOf(ChatAttachment(name, normalized.mimeType, dataBase64 = Base64.encodeToString(normalized.bytes, Base64.NO_WRAP), extractedText = normalized.ocrText))
             }
             mime == "application/pdf" || extension == "pdf" -> extractPdfAttachments(context, bytes, name)
             extension in setOf("docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "zip") ->
@@ -67,7 +67,9 @@ object ChatAttachmentReader {
 
     private val TEXT_EXTENSIONS = setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql")
 
-    private fun normalizeImage(bytes: ByteArray, sourceMime: String): Pair<String, ByteArray> {
+    private data class NormalizedImage(val mimeType: String, val bytes: ByteArray, val ocrText: String?)
+
+    private fun normalizeImage(context: Context, bytes: ByteArray, sourceMime: String): NormalizedImage {
         val bitmap = if (Build.VERSION.SDK_INT >= 28) {
             runCatching {
                 val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
@@ -82,13 +84,15 @@ object ChatAttachmentReader {
         } else {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } ?: error("Не удалось прочитать изображение. Попробуйте сохранить его в JPEG или PNG.")
+        val ocrText = runCatching { OcrEngine.recognize(context, bitmap) }
+            .getOrNull()?.takeIf { OcrTextProcessor.isUseful(it) }
         val format = if (sourceMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         val outputMime = if (format == Bitmap.CompressFormat.PNG) "image/png" else "image/jpeg"
         val output = ByteArrayOutputStream()
         val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 88
         check(bitmap.compress(format, quality, output)) { "Не удалось подготовить изображение для модели" }
         bitmap.recycle()
-        return outputMime to output.toByteArray()
+        return NormalizedImage(outputMime, output.toByteArray(), ocrText)
     }
 
     private fun extractPdfAttachments(context: Context, bytes: ByteArray, fileName: String): List<ChatAttachment> {
@@ -108,16 +112,28 @@ object ChatAttachmentReader {
                 )
             )
             val renderer = PDFRenderer(document)
+            var recognizedPages = 0
             for (page in 0 until pageCount) {
-                val bitmap = renderer.renderImage(page, 1.25f, ImageType.RGB)
+                val bitmap = renderer.renderImage(page, 1.5f, ImageType.RGB)
+                val pageText = runCatching { OcrEngine.recognize(context, bitmap) }
+                    .getOrNull()?.takeIf { OcrTextProcessor.isUseful(it) }
+                if (pageText != null) recognizedPages++
                 val output = ByteArrayOutputStream()
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
                 bitmap.recycle()
                 attachments += ChatAttachment(
                     "$fileName — страница ${page + 1}",
                     "image/jpeg",
-                    dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                    dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP),
+                    extractedText = pageText?.let { "Распознанный текст страницы ${page + 1}:\\n$it" }
                 )
+            }
+            if (recognizedPages == 0) {
+                attachments.add(0, ChatAttachment(
+                    "$fileName — OCR",
+                    "text/plain",
+                    extractedText = "Автоматическое распознавание текста не удалось. Страницы переданы изображениями; для их чтения нужна Vision-модель. Если это первый запуск OCR, проверьте доступ к загрузке языковых моделей."
+                ))
             }
             return attachments
         }
