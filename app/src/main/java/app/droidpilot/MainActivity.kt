@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
@@ -26,7 +27,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Section(val title: String) {
     CHAT("Чат"), DEVICE("Телефон"), FILES("Файлы"), PLUGINS("Плагины"),
-    INSTRUCTIONS("Инструкции"), SETTINGS("Модели")
+    INSTRUCTIONS("Инструкции"), SETTINGS("Модели"), SANDBOX("Код")
 }
 
 @Composable
@@ -44,6 +45,7 @@ private fun DroidPilotApp() {
                             Section.PLUGINS -> Icons.Default.Extension
                             Section.INSTRUCTIONS -> Icons.Default.Description
                             Section.SETTINGS -> Icons.Default.Tune
+                            Section.SANDBOX -> Icons.Default.Code
                         }
                         NavigationBarItem(
                             selected = section == item,
@@ -62,6 +64,7 @@ private fun DroidPilotApp() {
                 Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
                 Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                 Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
+                Section.SANDBOX -> SandboxScreen(Modifier.padding(padding))
             }
         }
     }
