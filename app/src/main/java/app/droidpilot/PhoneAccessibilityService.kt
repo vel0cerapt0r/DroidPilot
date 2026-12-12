@@ -4,10 +4,16 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class PhoneAccessibilityService : AccessibilityService() {
+    private val serviceHandler = Handler(Looper.getMainLooper())
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -22,9 +28,9 @@ class PhoneAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun tap(x: Float, y: Float): Boolean {
+    fun tap(x: Float, y: Float): Boolean = onServiceThread {
         val path = Path().apply { moveTo(x, y) }
-        return dispatchGesture(
+        dispatchGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
                 .build(),
@@ -33,12 +39,12 @@ class PhoneAccessibilityService : AccessibilityService() {
         )
     }
 
-    fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean {
+    fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Long): Boolean = onServiceThread {
         val path = Path().apply {
             moveTo(fromX, fromY)
             lineTo(toX, toY)
         }
-        return dispatchGesture(
+        dispatchGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
                 .build(),
@@ -47,21 +53,33 @@ class PhoneAccessibilityService : AccessibilityService() {
         )
     }
 
-    fun typeText(text: String): Boolean {
-        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (!node.isEditable) {
+    fun typeText(text: String): Boolean = onServiceThread {
+        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@onServiceThread false
+        try {
+            if (!node.isEditable) return@onServiceThread false
+            node.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT,
+                Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+            )
+        } finally {
             node.recycle()
-            return false
         }
-        val success = node.performAction(
-            AccessibilityNodeInfo.ACTION_SET_TEXT,
-            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        )
-        node.recycle()
-        return success
     }
 
-    fun pressBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun pressBack(): Boolean = onServiceThread { performGlobalAction(GLOBAL_ACTION_BACK) }
+
+    private fun onServiceThread(action: () -> Boolean): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) return runCatching(action).getOrDefault(false)
+        val latch = CountDownLatch(1)
+        var result = false
+        serviceHandler.post {
+            result = runCatching(action).getOrDefault(false)
+            latch.countDown()
+        }
+        return runCatching {
+            latch.await(2, TimeUnit.SECONDS) && result
+        }.getOrDefault(false)
+    }
 
     companion object {
         @Volatile
