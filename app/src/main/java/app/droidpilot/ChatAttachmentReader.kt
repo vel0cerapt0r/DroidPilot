@@ -34,6 +34,9 @@ object ChatAttachmentReader {
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "attachment"
         val extension = name.substringAfterLast('.', "").lowercase()
         val mime = resolver.getType(uri) ?: mimeFromName(name)
+        if (mime.startsWith("video/") || extension in VIDEO_EXTENSIONS) {
+            return extractVideoAttachments(context, uri, name)
+        }
         val bytes = resolver.openInputStream(uri)?.use { input ->
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
@@ -63,6 +66,60 @@ object ChatAttachmentReader {
                 listOf(ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS)))
             else -> error("Формат $name не поддерживается. Поддерживаются JPEG/PNG/WebP/GIF/HEIC/HEIF/BMP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, ZIP с текстовыми файлами, RTF, TXT, CSV, JSON, XML, HTML, YAML и SQL.")
         }
+    }
+
+    private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi")
+
+    private fun extractVideoAttachments(context: Context, uri: Uri, fileName: String): List<ChatAttachment> {
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: error("Не удалось определить длительность видео")
+            val timestamps = VideoFramePolicy.timestamps(durationMs)
+            require(timestamps.isNotEmpty()) { "Видео пустое или не поддерживается" }
+            val result = mutableListOf(
+                ChatAttachment(
+                    "$fileName — информация",
+                    "text/plain",
+                    extractedText = "Видео: $fileName\\nДлительность: ${formatVideoTimestamp(durationMs)}\\nИзвлечено ключевых кадров: ${timestamps.size}. Видеоряд представлен кадрами с временными отметками."
+                )
+            )
+            timestamps.forEachIndexed { index, timestampMs ->
+                val original = retriever.getFrameAtTime(timestampMs * 1_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: return@forEachIndexed
+                val scale = minOf(1f, 1280f / maxOf(original.width, original.height).toFloat())
+                val frame = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
+                        .also { if (it !== original) original.recycle() }
+                } else original
+                try {
+                    val output = ByteArrayOutputStream()
+                    check(frame.compress(Bitmap.CompressFormat.JPEG, 82, output)) { "Не удалось подготовить кадр видео" }
+                    result += ChatAttachment(
+                        "$fileName — кадр ${index + 1}",
+                        "image/jpeg",
+                        dataBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP),
+                        extractedText = "Кадр ${index + 1}, время ${formatVideoTimestamp(timestampMs)}."
+                    )
+                } finally {
+                    frame.recycle()
+                }
+            }
+            require(result.size > 1) { "Не удалось извлечь кадры из видео" }
+            return result
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun formatVideoTimestamp(milliseconds: Long): String {
+        val totalSeconds = (milliseconds / 1_000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+        else "%02d:%02d".format(minutes, seconds)
     }
 
     private val TEXT_EXTENSIONS = setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql")
