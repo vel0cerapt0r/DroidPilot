@@ -50,12 +50,12 @@ object ChatCompletionCodec {
                         addProperty("role", message.role)
                         val imageAttachments = message.attachments.filter { it.dataBase64 != null && it.mimeType.startsWith("image/") }
                         val documentText = message.attachments.filter { !it.extractedText.isNullOrBlank() }
-                            .joinToString("\\n\\n") { "[Файл: ${it.fileName}]\\n${it.extractedText}" }
+                            .joinToString("\n\n") { "[Файл: ${it.fileName}]\n${it.extractedText}" }
                         if (imageAttachments.isEmpty()) {
-                            addProperty("content", listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n"))
+                            addProperty("content", listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\n\n"))
                         } else {
                             add("content", JsonArray().apply {
-                                val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                                val text = listOf(message.content, documentText).filter { it.isNotBlank() }.joinToString("\n\n")
                                 if (text.isNotBlank()) add(JsonObject().apply {
                                     addProperty("type", "text")
                                     addProperty("text", text)
