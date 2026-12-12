@@ -54,6 +54,11 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     val store = remember(context) { ProviderStore(context) }
     val historyStore = remember(context) { ChatHistoryStore(context) }
     val scope = rememberCoroutineScope()
+    val configuredProviders = remember(store) { mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) } }
+    var activeProviderId by remember { mutableStateOf(store.defaultProvider()?.id) }
+    var activeModelId by remember { mutableStateOf(store.defaultProvider()?.modelId.orEmpty()) }
+    var providerMenuExpanded by remember { mutableStateOf(false) }
+    var chatModelMenuExpanded by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var currentConversationId by remember { mutableStateOf(ChatHistoryStore.newId()) }
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
@@ -225,17 +230,60 @@ fun ChatScreen(modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
-        val provider = store.defaultProvider()
+        val provider = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled }
+            ?: store.defaultProvider()?.also { activeProviderId = it.id; activeModelId = it.modelId }
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
-                    Text(provider?.modelId ?: "Добавьте API в разделе «Модели и API»", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(0.dp)) {
+                            Text(provider?.name ?: "Провайдер не выбран", style = MaterialTheme.typography.labelLarge)
+                        }
+                        DropdownMenu(expanded = providerMenuExpanded, onDismissRequest = { providerMenuExpanded = false }) {
+                            configuredProviders.filter { it.enabled }.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item.name) },
+                                    onClick = {
+                                        activeProviderId = item.id
+                                        activeModelId = ProviderModelPolicy.resolveSelection(item.modelIds, item.modelId).orEmpty()
+                                        store.setDefaultProvider(item.id)
+                                        providerMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { chatModelMenuExpanded = true },
+                            enabled = provider != null && provider.modelIds.isNotEmpty(),
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(activeModelId.ifBlank { "Модель не выбрана" }, style = MaterialTheme.typography.labelSmall)
+                        }
+                        DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
+                            provider?.modelIds?.forEach { model ->
+                                DropdownMenuItem(
+                                    text = { Text(model) },
+                                    onClick = {
+                                        activeModelId = model
+                                        val updated = provider.copy(
+                                            modelId = model,
+                                            modelIds = ProviderModelPolicy.normalizeModelIds(provider.modelIds + model)
+                                        )
+                                        store.saveProvider(updated)
+                                        val index = configuredProviders.indexOfFirst { it.id == updated.id }
+                                        if (index >= 0) configuredProviders[index] = updated
+                                        store.setDefaultProvider(updated.id)
+                                        chatModelMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (connected) "Python готов" else "Python…", style = MaterialTheme.typography.labelSmall, color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -463,12 +511,14 @@ fun ChatScreen(modifier: Modifier = Modifier) {
                                                 searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\n$it")) }
                                                 addAll(recentMessages)
                                             }
-                                            val activeProvider = store.defaultProvider() ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
+                                            val activeProvider = store.defaultProvider()?.let { current ->
+                                                configuredProviders.firstOrNull { it.id == activeProviderId } ?: current
+                                            } ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
                                             val key = store.readApiKey(activeProvider.id)
                                             if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
                                             else ProviderChatClient.send(
                                         activeProvider.baseUrl,
-                                        activeProvider.modelId,
+                                        activeModelId.ifBlank { activeProvider.modelId },
                                         key,
                                         requestMessages,
                                         EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(),
