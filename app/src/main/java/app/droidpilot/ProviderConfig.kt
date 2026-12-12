@@ -12,7 +12,21 @@ data class ProviderConfig(
     val enabled: Boolean = true,
     val apiFormat: String = ProviderApiFormat.OPENAI,
     val transcriptionModelId: String? = null
-)
+) {
+    fun withFormValues(
+        name: String,
+        baseUrl: String,
+        modelId: String,
+        apiFormat: String,
+        transcriptionModelId: String?
+    ): ProviderConfig = copy(
+        name = name,
+        baseUrl = baseUrl,
+        modelId = modelId,
+        apiFormat = apiFormat,
+        transcriptionModelId = transcriptionModelId
+    )
+}
 
 object ProviderApiFormat {
     const val OPENAI = "openai"
