@@ -4,26 +4,29 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.Html
+import android.util.Base64
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
-import android.util.Base64
 
 object ChatAttachmentReader {
     private const val MAX_FILE_BYTES = 12 * 1024 * 1024
     private const val MAX_TEXT_CHARS = 100_000
+    private const val MAX_ARCHIVE_TEXT_BYTES = 4 * 1024 * 1024
+    private const val MAX_ARCHIVE_ENTRY_BYTES = 512 * 1024
+    private const val MAX_ARCHIVE_ENTRIES = 100
 
     fun read(context: Context, uri: Uri): ChatAttachment {
         val resolver = context.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            } ?: "attachment"
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "attachment"
+        val extension = name.substringAfterLast('.', "").lowercase()
         val mime = resolver.getType(uri) ?: mimeFromName(name)
         val bytes = resolver.openInputStream(uri)?.use { input ->
-            val output = java.io.ByteArrayOutputStream()
+            val output = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             var total = 0
             while (true) {
@@ -40,54 +43,109 @@ object ChatAttachmentReader {
         return when {
             mime.startsWith("image/") -> {
                 require(mime in setOf("image/jpeg", "image/png", "image/webp")) {
-                    "Формат изображения $mime пока не поддерживается"
+                    "Формат изображения $mime пока не поддерживается. Используйте JPEG, PNG или WebP."
                 }
                 ChatAttachment(name, mime, dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP))
             }
-            mime == "application/pdf" || name.endsWith(".pdf", true) ->
+            mime == "application/pdf" || extension == "pdf" ->
                 ChatAttachment(name, "application/pdf", extractedText = extractPdf(context, bytes))
-            name.endsWith(".docx", true) || name.endsWith(".pptx", true) || name.endsWith(".xlsx", true) ->
-                ChatAttachment(name, mime, extractedText = extractOfficeText(bytes, name))
-            mime.startsWith("text/") || name.substringAfterLast('.', "").lowercase() in
-                setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql") ->
+            extension in setOf("docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "zip") ->
+                ChatAttachment(name, mime, extractedText = extractZipText(bytes, extension))
+            extension == "rtf" ->
+                ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes.toString(Charsets.UTF_8)))
+            mime.startsWith("text/") || extension in TEXT_EXTENSIONS ->
                 ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS))
-            else -> error("Формат $name пока не поддерживается. Поддерживаются изображения, PDF, DOCX, XLSX, PPTX и текстовые файлы.")
+            else -> error("Формат $name не поддерживается. Поддерживаются JPEG/PNG/WebP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, ZIP с текстовыми файлами, RTF, TXT, CSV, JSON, XML, HTML, YAML и SQL.")
         }
     }
+
+    private val TEXT_EXTENSIONS = setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql")
 
     private fun extractPdf(context: Context, bytes: ByteArray): String {
         PDFBoxResourceLoader.init(context)
         PDDocument.load(ByteArrayInputStream(bytes)).use { document ->
+            require(document.numberOfPages <= 200) { "PDF содержит более 200 страниц. Разделите документ на части." }
             return PDFTextStripper().getText(document).take(MAX_TEXT_CHARS)
-                .ifBlank { "В PDF не найден текст. Возможно, это скан или документ из изображений." }
+                .ifBlank { "В PDF не найден текст. Вероятно, это скан: для него потребуется OCR." }
         }
     }
 
-    private fun extractOfficeText(bytes: ByteArray, fileName: String): String {
-        val entries = linkedMapOf<String, String>()
+    private fun extractZipText(bytes: ByteArray, extension: String): String {
+        val selected = linkedMapOf<String, String>()
+        var totalBytes = 0
+        var entriesSeen = 0
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory && entry.name.endsWith(".xml")) {
-                    val relevant = when {
-                        fileName.endsWith(".docx", true) -> entry.name == "word/document.xml"
-                        fileName.endsWith(".pptx", true) -> entry.name.startsWith("ppt/slides/slide")
-                        else -> entry.name == "xl/sharedStrings.xml" || entry.name.startsWith("xl/worksheets/sheet")
-                    }
-                    if (relevant) entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                entriesSeen++
+                require(entriesSeen <= MAX_ARCHIVE_ENTRIES) { "В архиве слишком много файлов" }
+                if (!entry.isDirectory && isRelevantEntry(entry.name, extension)) {
+                    val remaining = MAX_ARCHIVE_TEXT_BYTES - totalBytes
+                    require(remaining > 0) { "Извлечённый текст архива превышает 4 МБ" }
+                    val extracted = readLimited(zip, minOf(MAX_ARCHIVE_ENTRY_BYTES, remaining))
+                    totalBytes += extracted.size
+                    selected[entry.name] = extracted.toString(Charsets.UTF_8)
                 }
                 zip.closeEntry()
             }
         }
-        val text = entries.toSortedMap().values.joinToString("\n") { xml ->
-            Regex("<(?:[A-Za-z0-9_]+:)?t[^>]*>(.*?)</(?:[A-Za-z0-9_]+:)?t>", RegexOption.DOT_MATCHES_ALL)
-                .findAll(xml).joinToString(" ") { Html.fromHtml(it.groupValues[1], Html.FROM_HTML_MODE_LEGACY).toString() }
-                .ifBlank {
-                    Regex("<(?:[A-Za-z0-9_]+:)?v[^>]*>(.*?)</(?:[A-Za-z0-9_]+:)?v>", RegexOption.DOT_MATCHES_ALL)
-                        .findAll(xml).joinToString(" ") { it.groupValues[1] }
-                }
+        val text = selected.toSortedMap().entries.joinToString("\n\n") { (entryName, raw) ->
+            val plain = when {
+                entryName.endsWith(".xml", true) || entryName.endsWith(".xhtml", true) ||
+                    entryName.endsWith(".html", true) || entryName.endsWith(".htm", true) ->
+                    Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
+                else -> raw
+            }
+            "[Файл внутри архива: $entryName]\n$plain"
         }.trim()
-        return text.take(MAX_TEXT_CHARS).ifBlank { "Не удалось извлечь текст из документа." }
+        return text.take(MAX_TEXT_CHARS).ifBlank {
+            if (extension == "zip") "Архив не содержит поддерживаемых текстовых файлов."
+            else "Не удалось извлечь текст из документа."
+        }
+    }
+
+    private fun isRelevantEntry(path: String, extension: String): Boolean {
+        val lower = path.lowercase()
+        return when (extension) {
+            "docx" -> lower == "word/document.xml"
+            "pptx" -> lower.startsWith("ppt/slides/slide") && lower.endsWith(".xml")
+            "xlsx" -> lower == "xl/sharedstrings.xml" || (lower.startsWith("xl/worksheets/sheet") && lower.endsWith(".xml"))
+            "odt", "ods", "odp" -> lower == "content.xml"
+            "epub" -> lower.endsWith(".xhtml") || lower.endsWith(".html") || lower.endsWith(".htm")
+            "zip" -> lower.substringAfterLast('.', "") in TEXT_EXTENSIONS
+            else -> false
+        }
+    }
+
+    private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= limit) { "Слишком большой текстовый файл внутри архива" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun extractRtf(source: String): String {
+        val text = source
+            .replace(Regex("""\\'([0-9a-fA-F]{2})""")) { match ->
+                match.groupValues[1].toInt(16).toChar().toString()
+            }
+            .replace(Regex("""\\par[d]?\b"""), "\n")
+            .replace(Regex("""\\tab\b"""), "\t")
+            .replace(Regex("""\\u(-?\\d+)\\??""")) { match ->
+                match.groupValues[1].toIntOrNull()?.let { it.toChar().toString() } ?: ""
+            }
+            .replace(Regex("""\\[a-zA-Z]+-?\\d* ?"""), "")
+            .replace(Regex("""\\([{}\\])"""), "$1")
+            .replace(Regex("""\\[\r\n]+"""), "")
+            .replace("{", "").replace("}", "")
+        return text.replace(Regex("\\n{3,}"), "\n\n").trim().take(MAX_TEXT_CHARS)
     }
 
     private fun mimeFromName(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
@@ -98,6 +156,7 @@ object ChatAttachmentReader {
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "rtf" -> "text/rtf"
         "txt", "md", "csv", "json", "xml", "html", "htm", "log", "yaml", "yml", "sql" -> "text/plain"
         else -> "application/octet-stream"
     }
