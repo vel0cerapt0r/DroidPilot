@@ -60,6 +60,11 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
         ) { update(settings.copy(mcpEnabled = it)) }
         Text("Действия телефона", style = MaterialTheme.typography.titleLarge)
         SettingSwitch(
+            "Чтение текста с экрана",
+            "Разрешить MCP получать текст и подписи элементов текущего окна. Поля паролей исключаются.",
+            settings.allowScreenRead
+        ) { update(settings.copy(allowScreenRead = it)) }
+        SettingSwitch(
             "Касания и жесты",
             "Разрешить tap и swipe по координатам экрана.",
             settings.allowGestures
@@ -81,7 +86,7 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
             settings.requireConfirmation
         ) { update(settings.copy(requireConfirmation = it)) }
         Text(
-            "MCP работает внутри процесса приложения: отдельный сетевой MCP-сервер, туннель или внешний клиент не требуются. Сейчас доступны JSON-RPC initialize, ping, tools/list и tools/call, а также инструменты статуса, открытия настроек Android, касания, свайпа, ввода текста и команды «Назад».",
+            "MCP работает внутри процесса приложения: отдельный сетевой MCP-сервер, туннель или внешний клиент не требуются. Сейчас доступны JSON-RPC initialize, ping, tools/list и tools/call, а также инструменты статуса, чтения текста с экрана, открытия настроек Android, касания, свайпа, ввода текста и команды «Назад».",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
