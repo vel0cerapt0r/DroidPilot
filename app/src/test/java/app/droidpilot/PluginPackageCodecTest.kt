@@ -51,4 +51,12 @@ class PluginPackageCodecTest {
             PluginPackageCodec.decode(" ".repeat(PluginPackageCodec.MAX_PACKAGE_CHARS + 1))
         }
     }
+
+    @Test
+    fun rejectsRemotePluginKindsUntilRuntimeExists() {
+        val remote = manifest.copy(kind = PluginKind.REMOTE_API, endpoint = "https://example.com/api")
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginPackageCodec.encode(remote)
+        }
+    }
 }
