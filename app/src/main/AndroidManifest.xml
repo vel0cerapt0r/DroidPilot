@@ -12,5 +12,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".SandboxWorkerService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":sandbox" />
     </application>
 </manifest>
