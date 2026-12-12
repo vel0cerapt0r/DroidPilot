@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Image as ImageIcon
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Menu
@@ -538,7 +537,6 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, openH
                             DropdownMenu(expanded = attachmentMenuExpanded, onDismissRequest = { attachmentMenuExpanded = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Фото и изображения") },
-                                    leadingIcon = { Icon(ImageIcon, null) },
                                     onClick = { attachmentMenuExpanded = false; attachmentPicker.launch(arrayOf("image/*")) }
                                 )
                                 DropdownMenuItem(
