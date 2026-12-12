@@ -9,7 +9,7 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - Connection check sends the key in an Authorization header to the provider's /models endpoint.
 - Plugin registry for installed extension manifests, with enable/disable and removal.
 - Create user-owned instruction plugins. These are declarative instruction extensions, not executable code.\n- Import and export declarative plugin packages as JSON through Android's document picker. Imported plugins are validated, size-limited, and installed disabled by default. Existing plugin IDs are updated on import.
-- User instructions can be global, project-scoped or plugin-scoped, enabled/disabled, prioritized, and are composed into the chat system prompt when applicable.
+- User instructions can be created, edited, enabled/disabled, prioritized, and composed into the chat system prompt. Global and plugin-scoped instructions are exposed in the UI; project-scoped filtering is implemented in the core composer but awaits project-management UI.
 - Plugin manifests validate IDs and require HTTPS for remote API endpoints. Requested capabilities are represented explicitly; runtime permission enforcement and executable plugin isolation are not implemented yet.
 - Unit tests cover provider validation, chat payload parsing, plugin manifest validation and instruction composition.
 - GitHub Actions runs unit tests and builds a debug APK on pushes and pull requests.
