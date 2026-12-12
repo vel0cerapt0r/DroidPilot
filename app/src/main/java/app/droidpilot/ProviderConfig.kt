@@ -11,21 +11,34 @@ data class ProviderConfig(
     val id: String = UUID.randomUUID().toString(),
     val enabled: Boolean = true,
     val apiFormat: String = ProviderApiFormat.OPENAI,
-    val transcriptionModelId: String? = null
+    val transcriptionModelId: String? = null,
+    val cloudflareAccountId: String? = null
 ) {
     fun withFormValues(
         name: String,
         baseUrl: String,
         modelId: String,
         apiFormat: String,
-        transcriptionModelId: String?
+        transcriptionModelId: String?,
+        cloudflareAccountId: String?
     ): ProviderConfig = copy(
         name = name,
         baseUrl = baseUrl,
         modelId = modelId,
         apiFormat = apiFormat,
-        transcriptionModelId = transcriptionModelId
+        transcriptionModelId = transcriptionModelId,
+        cloudflareAccountId = cloudflareAccountId
     )
+}
+
+
+object CloudflareWorkersAi {
+    fun isValidAccountId(value: String): Boolean = value.trim().matches(Regex("[a-fA-F0-9]{32}"))
+
+    fun endpoint(accountId: String): String {
+        require(isValidAccountId(accountId)) { "Cloudflare Account ID must contain 32 hexadecimal characters" }
+        return "https://api.cloudflare.com/client/v4/accounts/${accountId.trim().lowercase()}/ai/v1"
+    }
 }
 
 object ProviderApiFormat {
@@ -42,12 +55,16 @@ object ProviderConfigValidator {
     const val ERROR_NAME_REQUIRED = "name_required"
     const val ERROR_INVALID_URL = "invalid_url"
     const val ERROR_MODEL_REQUIRED = "model_required"
+    const val ERROR_INVALID_CLOUDFLARE_ACCOUNT_ID = "invalid_cloudflare_account_id"
 
     fun validate(config: ProviderConfig): List<String> {
         val errors = mutableListOf<String>()
         if (config.name.isBlank()) errors += ERROR_NAME_REQUIRED
         if (config.modelId.isBlank()) errors += ERROR_MODEL_REQUIRED
         if (!isAllowedBaseUrl(config.baseUrl)) errors += ERROR_INVALID_URL
+        if (!config.cloudflareAccountId.isNullOrBlank() && !CloudflareWorkersAi.isValidAccountId(config.cloudflareAccountId)) {
+            errors += ERROR_INVALID_CLOUDFLARE_ACCOUNT_ID
+        }
         return errors
     }
 
