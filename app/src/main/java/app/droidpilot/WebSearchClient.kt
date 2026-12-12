@@ -25,7 +25,10 @@ object WebSearchClient {
             "где купить", "что происходит", "2026", "latest", "current", "news", "price",
             "weather", "release", "version", "today", "right now", "search the web"
         )
-        return patterns.any { text.contains(it) }
+        return patterns.any { pattern ->
+            if (pattern.contains(' ')) text.contains(pattern)
+            else Regex("(?<![\\p{L}])" + Regex.escape(pattern) + "[\\p{L}]*").containsMatchIn(text)
+        }
     }
 
     fun search(query: String): String {
