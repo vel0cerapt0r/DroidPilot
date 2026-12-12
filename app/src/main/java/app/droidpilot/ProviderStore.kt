@@ -66,6 +66,40 @@ class ProviderStore(context: Context) {
         return decrypt(encrypted)
     }
 
+    fun exportBackup(password: String): String {
+        val entries = listProviders().map { provider ->
+            ProviderBackupEntry(provider, readApiKey(provider.id))
+        }
+        return ProviderBackupCodec.encode(entries, defaultProviderId(), password)
+    }
+
+    /** Validates and encrypts the complete import before replacing the current store. */
+    fun importBackup(encoded: String, password: String) {
+        val backup = ProviderBackupCodec.decode(encoded, password)
+        val encryptedKeys = backup.providers.mapNotNull { entry ->
+            entry.apiKey?.let { (KEY_PREFIX + entry.config.id) to encrypt(it) }
+        }
+        val providersJson = JSONArray().apply {
+            backup.providers.forEach { entry ->
+                val provider = entry.config
+                put(JSONObject().apply {
+                    put("id", provider.id)
+                    put("name", provider.name)
+                    put("baseUrl", provider.baseUrl)
+                    put("modelId", provider.modelId)
+                    put("enabled", provider.enabled)
+                    put("apiFormat", provider.apiFormat)
+                    put("transcriptionModelId", provider.transcriptionModelId)
+                })
+            }
+        }
+        val editor = preferences.edit().clear()
+            .putString(PROVIDERS, providersJson.toString())
+        backup.defaultProviderId?.let { editor.putString(DEFAULT_PROVIDER, it) }
+        encryptedKeys.forEach { (key, value) -> editor.putString(key, value) }
+        check(editor.commit()) { "Unable to import provider backup" }
+    }
+
     fun defaultProviderId(): String? = preferences.getString(DEFAULT_PROVIDER, null)
 
     fun setDefaultProvider(providerId: String?) {
