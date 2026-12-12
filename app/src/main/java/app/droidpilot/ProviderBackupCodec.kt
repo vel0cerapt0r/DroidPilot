@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import java.util.Base64
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -145,7 +146,7 @@ object ProviderBackupCodec {
     }
 
     private fun JsonObject.addNullableProperty(name: String, value: String?) {
-        add(name, value?.let(::com.google.gson.JsonPrimitive) ?: JsonNull.INSTANCE)
+        add(name, value?.let { JsonPrimitive(it) } ?: JsonNull.INSTANCE)
     }
 
     private fun JsonObject.string(name: String, default: String = ""): String =
