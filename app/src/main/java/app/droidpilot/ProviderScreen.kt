@@ -56,6 +56,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var modelId by remember { mutableStateOf("") }
     var transcriptionModelId by remember { mutableStateOf("") }
+    var cloudflareAccountId by remember { mutableStateOf("") }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
     var apiKey by remember { mutableStateOf("") }
     var apiFormat by remember { mutableStateOf(ProviderApiFormat.OPENAI) }
@@ -195,6 +196,25 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         OutlinedTextField(
+            value = cloudflareAccountId, onValueChange = { cloudflareAccountId = it.trim() },
+            label = { Text("Cloudflare Account ID (необязательно)") },
+            placeholder = { Text("32 символа: цифры и a–f") },
+            supportingText = { Text("Для Workers AI. Account ID можно найти в панели Cloudflare → Workers & Pages → Overview.") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        OutlinedButton(
+            onClick = {
+                if (CloudflareWorkersAi.isValidAccountId(cloudflareAccountId)) {
+                    baseUrl = CloudflareWorkersAi.endpoint(cloudflareAccountId)
+                    if (name.isBlank()) name = "Cloudflare Workers AI"
+                } else {
+                    validationMessage = "Account ID должен содержать 32 шестнадцатеричных символа"
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = cloudflareAccountId.isNotBlank()
+        ) { Text("Сформировать endpoint Cloudflare Workers AI") }
+        OutlinedTextField(
             value = modelId, onValueChange = { modelId = it },
             label = { Text("ID модели") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
@@ -218,13 +238,14 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             onClick = {
                 val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
                 val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
-                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel
-                ) ?: ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = formTranscriptionModel)
+                    name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel, cloudflareAccountId.trim().takeIf { it.isNotBlank() }
+                ) ?: ProviderConfig(name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat, transcriptionModelId = formTranscriptionModel, cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() })
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
                     validationMessage = when {
                         ProviderConfigValidator.ERROR_NAME_REQUIRED in errors -> "Укажите название провайдера"
                         ProviderConfigValidator.ERROR_INVALID_URL in errors -> "Нужен корректный HTTPS URL (HTTP разрешён только для localhost)"
+                        ProviderConfigValidator.ERROR_INVALID_CLOUDFLARE_ACCOUNT_ID in errors -> "Cloudflare Account ID должен содержать 32 шестнадцатеричных символа"
                         else -> "Укажите ID модели"
                     }
                 } else if (apiKey.isBlank() && editingProviderId == null) {
@@ -243,6 +264,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             name = ""
                             modelId = ""
                             transcriptionModelId = ""
+                            cloudflareAccountId = ""
                             apiKey = ""
                             validationMessage = null
                             status = if (existingIndex >= 0) "Настройки провайдера обновлены" else "Провайдер сохранён"
@@ -256,7 +278,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             TextButton(onClick = {
                 editingProviderId = null
                 name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""
-                transcriptionModelId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
+                transcriptionModelId = ""; cloudflareAccountId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
                 validationMessage = null
             }) { Text("Отменить редактирование") }
         }
@@ -282,6 +304,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             Text(provider.name, style = MaterialTheme.typography.titleSmall)
                             Text(provider.modelId, style = MaterialTheme.typography.bodySmall)
                             provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
+                            provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
                             Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
                             Text(provider.baseUrl, style = MaterialTheme.typography.labelSmall)
                         }
@@ -292,6 +315,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 baseUrl = provider.baseUrl
                                 modelId = provider.modelId
                                 transcriptionModelId = provider.transcriptionModelId.orEmpty()
+                                cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
                                 apiFormat = provider.apiFormat
                                 apiKey = ""
                                 validationMessage = null
