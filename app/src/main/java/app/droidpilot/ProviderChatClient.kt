@@ -28,9 +28,17 @@ object ProviderChatClient {
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
 
         val conversation = messages.toMutableList()
-        val tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
+        var tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
+        var retriedWithoutTools = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
-            val response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat)
+            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat)
+            if (!response.success && shouldRetryWithoutTools(response.status, tools.isNotEmpty(), retriedWithoutTools)) {
+                // Routers such as am/free may select a model that does not support tool calling.
+                // Retry the same user request once without tool definitions.
+                tools = emptyList()
+                retriedWithoutTools = true
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat)
+            }
             if (!response.success) return ChatApiResult(false, message = response.message)
             val turn = runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
@@ -87,7 +95,8 @@ object ProviderChatClient {
     private data class HttpResult(
         val success: Boolean,
         val body: String? = null,
-        val message: String
+        val message: String,
+        val status: Int? = null
     )
 
     private fun post(
@@ -123,7 +132,7 @@ object ProviderChatClient {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                HttpResult(false, message = providerHttpErrorMessage(status, responseBody, endpoint))
+                HttpResult(false, message = providerHttpErrorMessage(status, responseBody, endpoint), status = status)
             } else {
                 HttpResult(true, responseBody, "OK")
             }
@@ -150,3 +159,6 @@ internal fun providerHttpErrorMessage(status: Int, responseBody: String, endpoin
         ?: responseBody.trim().takeIf { it.isNotEmpty() && !it.startsWith("<") }?.take(300)
     return if (detail.isNullOrBlank()) prefix else "$prefix: $detail"
 }
+
+internal fun shouldRetryWithoutTools(status: Int?, hasTools: Boolean, alreadyRetried: Boolean): Boolean =
+    status == 400 && hasTools && !alreadyRetried
