@@ -11,10 +11,10 @@ data class ProviderConnectionResult(
 
 object ProviderConnectionTester {
     /**
-     * Checks an OpenAI-compatible provider's model-list endpoint.
+     * Checks the provider model-list endpoint using the selected API authentication format.
      * The API key is sent only in the Authorization header and is never logged.
      */
-    fun test(baseUrl: String, apiKey: String): ProviderConnectionResult {
+    fun test(baseUrl: String, apiKey: String, apiFormat: String = ProviderApiFormat.OPENAI): ProviderConnectionResult {
         if (apiKey.isBlank()) return ProviderConnectionResult(false, null, "Не указан API-ключ")
         val endpoint = baseUrl.trimEnd('/') + "/models"
         var connection: HttpURLConnection? = null
@@ -23,7 +23,12 @@ object ProviderConnectionTester {
                 requestMethod = "GET"
                 connectTimeout = 12_000
                 readTimeout = 12_000
-                setRequestProperty("Authorization", "Bearer $apiKey")
+                if (apiFormat == ProviderApiFormat.ANTHROPIC) {
+                    setRequestProperty("x-api-key", apiKey)
+                    setRequestProperty("anthropic-version", "2023-06-01")
+                } else {
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                }
                 setRequestProperty("Accept", "application/json")
             }
             val status = connection.responseCode
