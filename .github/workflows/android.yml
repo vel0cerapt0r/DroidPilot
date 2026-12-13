@@ -108,6 +108,24 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app-release.apk.sha256
           retention-days: 7
+      - name: Verify Android can install and update the signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk"
+            CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"
+            curl --fail --location --retry 3 \\
+              https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk \\
+              --output "$BASELINE"
+            adb install "$BASELINE"
+            adb install -r "$CURRENT"
+            adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
       - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:
