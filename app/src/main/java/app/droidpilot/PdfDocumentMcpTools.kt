@@ -12,25 +12,30 @@ object PdfDocumentMcpTools {
 
     fun create(context: Context): McpTool = McpTool(
         name = TOOL_NAME,
-        description = "Create a real downloadable PDF document for the user. Use this whenever the user asks to create, prepare, export, or save a PDF. Supply title and the complete document content. Supports Russian and other Android system fonts. The generated PDF appears in chat with preview and download actions.",
+        description = "Create a real downloadable PDF document. Pass the complete document text as 'text' or 'content'. 'title' is optional and defaults to 'Документ'. Example: { \"text\": \"Первое предложение. Второе предложение.\" }. The generated PDF appears in chat with preview and download actions.",
         inputSchema = JsonObject().apply {
             addProperty("type", "object")
             add("properties", JsonObject().apply {
                 add("title", JsonObject().apply { addProperty("type", "string") })
                 add("content", JsonObject().apply { addProperty("type", "string") })
+                add("text", JsonObject().apply { addProperty("type", "string") })
                 add("fileName", JsonObject().apply { addProperty("type", "string") })
             })
-            add("required", com.google.gson.JsonArray().apply { add("title"); add("content") })
+            add("anyOf", com.google.gson.JsonArray().apply {
+                add(JsonObject().apply { add("required", com.google.gson.JsonArray().apply { add("text") }) })
+                add(JsonObject().apply { add("required", com.google.gson.JsonArray().apply { add("content") }) })
+            })
         }
     ) { args ->
-        val title = PdfDocumentPolicy.validate(
-            args.get("title")?.asString ?: error("title is required"),
-            args.get("content")?.asString ?: error("content is required")
+        val input = PdfDocumentPolicy.normalize(
+            title = args.get("title")?.takeUnless { it.isJsonNull }?.asString,
+            content = args.get("content")?.takeUnless { it.isJsonNull }?.asString,
+            text = args.get("text")?.takeUnless { it.isJsonNull }?.asString
         )
-        val content = args.get("content").asString
-        val fileName = (args.get("fileName")?.asString?.takeIf { it.isNotBlank() } ?: "${safeFilePart(title)}.pdf")
+        val fileName = (args.get("fileName")?.takeUnless { it.isJsonNull }?.asString
+            ?.takeIf { it.isNotBlank() } ?: "${safeFilePart(input.title)}.pdf")
             .let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
-        val bytes = render(title, content)
+        val bytes = render(input.title, input.content)
         val ref = GeneratedFileStore(context).create(fileName, "application/pdf", bytes)
         val workspaceResult = runCatching { WorkspaceStore(context).saveGeneratedFile(ref, bytes) }
         val destination = workspaceResult.fold(
