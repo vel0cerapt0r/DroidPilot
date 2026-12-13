@@ -95,7 +95,7 @@ object ProviderChatClient {
                         ?: root.getAsJsonObject("error")?.get("message")?.asString
                         ?: "MCP tool returned no content"
                 }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" }
-                if (call.name == GeneratedFileMcpTools.TOOL_NAME && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
+                if (call.name in setOf(GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
                     val encodedRef = toolResult.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
                     val fileRef = runCatching { Gson().fromJson(encodedRef, GeneratedFileRef::class.java) }.getOrNull()
                     if (fileRef != null) {
