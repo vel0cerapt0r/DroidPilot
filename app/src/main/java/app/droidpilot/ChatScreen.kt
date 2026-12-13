@@ -221,7 +221,8 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     }
 
 
-    LaunchedEffect(selectedConversationId) {
+    LaunchedEffect(selectedConversationId, historyReady) {
+        if (!historyReady) return@LaunchedEffect
         val selectedId = selectedConversationId ?: return@LaunchedEffect
         val conversation = withContext(Dispatchers.IO) {
             historyStore.list().firstOrNull { it.id == selectedId }
