@@ -645,8 +645,16 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                     result.toolResults.forEach { output ->
                                         messages.add(ChatMessage("assistant", "Результат операции:\n$output"))
                                     }
-                                    if (result.success && result.assistantText != null) {
-                                        messages.add(ChatMessage("assistant", result.assistantText, generatedFiles = result.generatedFiles))
+                                    if (result.generatedFiles.isNotEmpty()) {
+                                        messages.add(
+                                            ChatMessage(
+                                                "assistant",
+                                                result.assistantText ?: "Файл создан и готов к скачиванию.",
+                                                generatedFiles = result.generatedFiles
+                                            )
+                                        )
+                                    } else if (result.success && result.assistantText != null) {
+                                        messages.add(ChatMessage("assistant", result.assistantText))
                                     } else status = result.message
                                     isSending = false
                                 }
