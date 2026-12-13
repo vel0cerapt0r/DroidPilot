@@ -119,7 +119,7 @@ object PdfDocumentMcpTools {
         }
 
         try {
-            content.replace("\\r\\n", "\\n").replace('\\r', '\\n').split('\\n').forEach(::wrapParagraph)
+            content.replace("\r\n", "\n").replace('\r', '\n').split('\n').forEach(::wrapParagraph)
             finishPage()
             val output = ByteArrayOutputStream()
             document.writeTo(output)
