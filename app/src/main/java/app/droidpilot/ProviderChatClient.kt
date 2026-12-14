@@ -50,11 +50,19 @@ object ProviderChatClient {
                 response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel)
             }
             if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
-            val turn = runCatching {
+            val parsedTurn = runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
             }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList()) }
+            // Compatibility fallback for providers that print the PDF function call as plain text.
+            // This parser is deliberately restricted to document.create_pdf and valid JSON arguments.
+            val plainTextPdfCall = if (parsedTurn.toolCalls.isEmpty() && mcpProtocol != null) {
+                PlainTextPdfToolCallParser.parse(parsedTurn.content)
+            } else null
+            val turn = if (plainTextPdfCall != null) {
+                parsedTurn.copy(content = null, toolCalls = listOf(plainTextPdfCall))
+            } else parsedTurn
 
             if (turn.toolCalls.isEmpty()) {
                 val answer = turn.content?.takeIf { it.isNotBlank() }
