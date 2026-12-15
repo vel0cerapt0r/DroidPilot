@@ -55,6 +55,12 @@ class PdfDocumentMcpToolsInstrumentedTest {
             pdfFile.delete()
         }
 
-        assertTrue("PDF preview should render", GeneratedFileStore(context).previewBitmap(fileRef) != null)
+        val preview = GeneratedFileStore(context).previewBitmap(fileRef)
+        assertTrue("PDF preview should render", preview != null)
+        assertTrue("PDF preview should render at readable resolution", preview!!.width >= 1000)
+        val background = preview.getPixel(0, 0)
+        assertTrue("PDF preview page background should be opaque white", android.graphics.Color.red(background) >= 245 &&
+            android.graphics.Color.green(background) >= 245 && android.graphics.Color.blue(background) >= 245 &&
+            android.graphics.Color.alpha(background) == 255)
     }
 }
