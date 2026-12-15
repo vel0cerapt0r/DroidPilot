@@ -23,7 +23,8 @@ data class ChatMessage(
     val toolCalls: List<ChatToolCall> = emptyList(),
     val name: String? = null,
     val attachments: List<ChatAttachment> = emptyList(),
-    val generatedFiles: List<GeneratedFileRef> = emptyList()
+    val generatedFiles: List<GeneratedFileRef> = emptyList(),
+    val codePreview: String? = null
 )
 
 data class ChatAttachment(
