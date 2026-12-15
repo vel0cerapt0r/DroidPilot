@@ -28,6 +28,15 @@ class SandboxMcpToolsTest {
     }
 
     @Test
+    fun localPythonToolIsRegisteredBeforePhoneControlGating() {
+        val tools = mutableListOf<McpTool>()
+
+        registerLocalMcpTools(tools) { _, _ -> "sandbox ready" }
+
+        assertEquals(listOf(SandboxMcpTools.TOOL_NAME), tools.map { it.name })
+    }
+
+    @Test
     fun rejectsEmptyAndOversizedPythonBeforeExecution() {
         var invoked = false
         val tool = SandboxMcpTools.create { _, _ -> invoked = true; "unexpected" }
