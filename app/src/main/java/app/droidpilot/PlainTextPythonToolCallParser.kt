@@ -10,7 +10,7 @@ import com.google.gson.JsonObject
  */
 internal object PlainTextPythonToolCallParser {
     private val invocation = Regex(
-        """^<tool_call>\\s*python\\.execute\\s*<arg_key>\\s*code\\s*</arg_key>\\s*<arg_value>([\\s\\S]*?)</arg_value>(?:\\s*<arg_key>\\s*stdin\\s*</arg_key>\\s*<arg_value>([\\s\\S]*?)</arg_value>)?\\s*</tool_call>$"""
+        """^<tool_call>\s*python\.execute\s*<arg_key>\s*code\s*</arg_key>\s*<arg_value>([\s\S]*?)</arg_value>(?:\s*<arg_key>\s*stdin\s*</arg_key>\s*<arg_value>([\s\S]*?)</arg_value>)?\s*</tool_call>$"""
     )
 
     fun parse(text: String?): ChatToolCall? {
