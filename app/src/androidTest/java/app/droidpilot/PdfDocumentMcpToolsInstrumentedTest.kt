@@ -25,7 +25,7 @@ class PdfDocumentMcpToolsInstrumentedTest {
             add("params", JsonObject().apply {
                 addProperty("name", PdfDocumentMcpTools.TOOL_NAME)
                 add("arguments", JsonObject().apply {
-                    addProperty("text", "Первое предложение.\nВторое предложение.")
+                    addProperty("text", "Первое предложение.\\nВторое предложение.")
                 })
             })
         }
@@ -35,7 +35,7 @@ class PdfDocumentMcpToolsInstrumentedTest {
             .getAsJsonArray("content")[0].asJsonObject.get("text").asString
         assertTrue("Tool should return a generated-file reference", toolText.startsWith(GeneratedFileMcpTools.REF_PREFIX))
 
-        val encodedRef = toolText.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
+        val encodedRef = toolText.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\\n')
         val fileRef = Gson().fromJson(encodedRef, GeneratedFileRef::class.java)
         assertTrue(fileRef.fileName.endsWith(".pdf"))
         assertTrue(fileRef.sizeBytes > 0)
@@ -55,6 +55,12 @@ class PdfDocumentMcpToolsInstrumentedTest {
             pdfFile.delete()
         }
 
-        assertTrue("PDF preview should render", GeneratedFileStore(context).previewBitmap(fileRef) != null)
+        val preview = GeneratedFileStore(context).previewBitmap(fileRef)
+        assertTrue("PDF preview should render", preview != null)
+        assertTrue("PDF preview should render at readable resolution", preview!!.width >= 1000)
+        val background = preview.getPixel(0, 0)
+        assertTrue("PDF preview page background should be opaque white", android.graphics.Color.red(background) >= 245 &&
+            android.graphics.Color.green(background) >= 245 && android.graphics.Color.blue(background) >= 245 &&
+            android.graphics.Color.alpha(background) == 255)
     }
 }
