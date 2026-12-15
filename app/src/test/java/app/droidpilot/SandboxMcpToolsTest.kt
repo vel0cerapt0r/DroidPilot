@@ -46,10 +46,10 @@ class SandboxMcpToolsTest {
 
         val result = tool.handler(JsonObject().apply {
             addProperty("code", "name = input()")
-            addProperty("stdin", "Сергей\\n")
+            addProperty("stdin", "Сергей\n")
         })
 
-        assertEquals("Сергей\\n", receivedStdin)
+        assertEquals("Сергей\n", receivedStdin)
         assertEquals("ok", result)
     }
 
