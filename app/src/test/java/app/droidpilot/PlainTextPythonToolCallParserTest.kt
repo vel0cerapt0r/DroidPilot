@@ -20,6 +20,17 @@ print(f"Добро пожаловать, {name}!")
     }
 
     @Test
+    fun parsesOptionalStdinArgument() {
+        val call = PlainTextPythonToolCallParser.parse(
+            "<tool_call>python.execute<arg_key>code</arg_key><arg_value>name = input()\\nprint(name)</arg_value><arg_key>stdin</arg_key><arg_value>Сергей\\n</arg_value></tool_call>"
+        )
+
+        val arguments = com.google.gson.JsonParser.parseString(call!!.arguments).asJsonObject
+        assertEquals("name = input()\\nprint(name)", arguments.get("code").asString)
+        assertEquals("Сергей\\n", arguments.get("stdin").asString)
+    }
+
+    @Test
     fun rejectsProseUnknownToolsAndUnsupportedArguments() {
         assertNull(PlainTextPythonToolCallParser.parse("Вот вызов: <tool_call>python.execute<arg_key>code</arg_key><arg_value>print(1)</arg_value></tool_call>"))
         assertNull(PlainTextPythonToolCallParser.parse("<tool_call>shell.execute<arg_key>code</arg_key><arg_value>echo hi</arg_value></tool_call>"))
