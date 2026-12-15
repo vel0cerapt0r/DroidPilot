@@ -5,6 +5,13 @@ import org.junit.Test
 
 class ProviderChatClientTest {
     @Test
+    fun retriesRequiredToolChoiceWhenProviderRejectsIt() {
+        assertEquals(true, shouldRetryWithAutomaticToolChoice(400, """{"error":{"message":"tool_choice required is not supported"}}"""))
+        assertEquals(false, shouldRetryWithAutomaticToolChoice(400, """{"error":{"message":"invalid model"}}"""))
+        assertEquals(false, shouldRetryWithAutomaticToolChoice(401, """{"error":{"message":"tool_choice"}}"""))
+    }
+
+    @Test
     fun retriesBadRequestWithoutToolsOnlyOnceWhenToolsWereSent() {
         assertEquals(true, shouldRetryWithoutTools(400, true, false))
         assertEquals(false, shouldRetryWithoutTools(400, true, true))
