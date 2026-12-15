@@ -11,7 +11,13 @@ data class ChatApiResult(
     val assistantText: String? = null,
     val message: String,
     val generatedFiles: List<GeneratedFileRef> = emptyList(),
-    val toolResults: List<String> = emptyList()
+    val toolResults: List<String> = emptyList(),
+    val pythonExecutions: List<PythonExecutionPreview> = emptyList()
+)
+
+data class PythonExecutionPreview(
+    val code: String,
+    val output: String
 )
 
 object ProviderChatClient {
@@ -33,21 +39,35 @@ object ProviderChatClient {
         val conversation = messages.toMutableList()
         val generatedFiles = mutableListOf<GeneratedFileRef>()
         val visibleToolResults = mutableListOf<String>()
+        val pythonExecutions = mutableListOf<PythonExecutionPreview>()
         var activeReasoningLevel = reasoningLevel
+        val pythonRequested = apiFormat != ProviderApiFormat.ANTHROPIC &&
+            PythonExecutionIntent.requiresExecution(messages.lastOrNull { it.role == "user" }?.content.orEmpty()) &&
+            mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
         var tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
+        if (pythonRequested) {
+            tools = tools.filter { it.getAsJsonObject("function")?.get("name")?.asString == SandboxMcpTools.TOOL_NAME }
+        }
         var retriedWithoutTools = false
+        var retriedWithAutomaticChoice = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
-            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel)
+            val toolChoice = if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto"
+            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice)
             if (!response.success && shouldRetryWithoutReasoning(response.status, response.body, activeReasoningLevel)) {
                 activeReasoningLevel = ReasoningLevel.AUTO
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel)
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto")
+            }
+            if (!response.success && pythonRequested && !retriedWithAutomaticChoice &&
+                shouldRetryWithAutomaticToolChoice(response.status, response.body)) {
+                retriedWithAutomaticChoice = true
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
             }
             if (!response.success && shouldRetryWithoutTools(response.status, tools.isNotEmpty(), retriedWithoutTools)) {
                 // Routers such as am/free may select a model that does not support tool calling.
                 // Retry the same user request once without tool definitions.
                 tools = emptyList()
                 retriedWithoutTools = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel)
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
             }
             if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
             val parsedTurn = runCatching {
@@ -81,6 +101,15 @@ object ProviderChatClient {
                     toolResults = visibleToolResults.toList()
                 )
             }
+            if (pythonRequested && round == 0 && parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null) {
+                return ChatApiResult(
+                    false,
+                    message = "Модель не вызвала python.execute. Код не запускался; попробуйте повторить запрос или выбрать модель с поддержкой инструментов.",
+                    generatedFiles = generatedFiles.toList(),
+                    toolResults = visibleToolResults.toList(),
+                    pythonExecutions = pythonExecutions.toList()
+                )
+            }
             val normalizedCall = plainTextPythonCall ?: plainTextPdfCall
             val turn = if (normalizedCall != null) {
                 parsedTurn.copy(content = null, toolCalls = listOf(normalizedCall))
@@ -94,7 +123,8 @@ object ProviderChatClient {
                     assistantText = answer,
                     message = "OK",
                     generatedFiles = generatedFiles.toList(),
-                    toolResults = visibleToolResults.toList()
+                    toolResults = visibleToolResults.toList(),
+                    pythonExecutions = pythonExecutions.toList()
                 )
             }
             if (mcpProtocol == null) {
@@ -125,6 +155,10 @@ object ProviderChatClient {
                         ?: root.getAsJsonObject("error")?.get("message")?.asString
                         ?: "MCP tool returned no content"
                 }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" }
+                if (call.name == SandboxMcpTools.TOOL_NAME) {
+                    val code = runCatching { JsonParser.parseString(call.arguments).asJsonObject.get("code")?.asString.orEmpty() }.getOrDefault("")
+                    pythonExecutions += PythonExecutionPreview(code, toolResult)
+                }
                 if (call.name in setOf(GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
                     val encodedRef = toolResult.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
                     val fileRef = runCatching { Gson().fromJson(encodedRef, GeneratedFileRef::class.java) }.getOrNull()
@@ -133,7 +167,7 @@ object ProviderChatClient {
                         visibleToolResults += "Создан файл «${fileRef.fileName}» (${fileRef.sizeBytes / 1024} КБ). " +
                             toolResult.substringAfter('\n', "Файл готов к скачиванию из чата.")
                     }
-                } else {
+                } else if (call.name != SandboxMcpTools.TOOL_NAME) {
                     visibleToolResults += "${call.name}: ${toolResult.take(4000)}"
                 }
                 conversation.add(
@@ -146,7 +180,7 @@ object ProviderChatClient {
                 )
             }
         }
-        return ChatApiResult(false, message = "Не удалось завершить вызовы инструментов", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
+        return ChatApiResult(false, message = "Не удалось завершить вызовы инструментов", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
     }
 
     private data class HttpResult(
@@ -163,13 +197,14 @@ object ProviderChatClient {
         messages: List<ChatMessage>,
         tools: List<JsonObject>,
         apiFormat: String,
-        reasoningLevel: ReasoningLevel
+        reasoningLevel: ReasoningLevel,
+        toolChoice: String = "auto"
     ): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
             val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
             val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel)
-                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel)
+                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice)
             val endpoint = if (anthropic) "/messages" else "/chat/completions"
             connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -216,6 +251,12 @@ internal fun providerHttpErrorMessage(status: Int, responseBody: String, endpoin
     }.getOrNull()?.trim()?.take(500)
         ?: responseBody.trim().takeIf { it.isNotEmpty() && !it.startsWith("<") }?.take(300)
     return if (detail.isNullOrBlank()) prefix else "$prefix: $detail"
+}
+
+internal fun shouldRetryWithAutomaticToolChoice(status: Int?, responseBody: String?): Boolean {
+    if (status != 400) return false
+    val detail = responseBody.orEmpty().lowercase()
+    return detail.contains("tool_choice") || detail.contains("tool choice") || detail.contains("required")
 }
 
 internal fun shouldRetryWithoutTools(status: Int?, hasTools: Boolean, alreadyRetried: Boolean): Boolean =
