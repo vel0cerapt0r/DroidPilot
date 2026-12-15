@@ -1,7 +1,7 @@
 package app.droidpilot
 
-import com.google.gson.JsonObject
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 
 /**
  * Normalizes the narrowly supported tool-call markup emitted by some models
@@ -10,7 +10,7 @@ import com.google.gson.Gson
  */
 internal object PlainTextPythonToolCallParser {
     private val invocation = Regex(
-        """^<tool_call>\\s*python\\.execute\\s*<arg_key>\\s*code\\s*</arg_key>\\s*<arg_value>([\\s\\S]*?)</arg_value>\\s*</tool_call>$"""
+        """^<tool_call>\s*python\.execute\s*<arg_key>\s*code\s*</arg_key>\s*<arg_value>([\s\S]*?)</arg_value>\s*</tool_call>$"""
     )
 
     fun parse(text: String?): ChatToolCall? {
