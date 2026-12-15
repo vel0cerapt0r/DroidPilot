@@ -31,7 +31,8 @@ object ProviderChatClient {
         messages: List<ChatMessage>,
         mcpProtocol: McpProtocol? = null,
         apiFormat: String = ProviderApiFormat.OPENAI,
-        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
+        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+        agentMode: AgentMode = AgentMode.BUILD
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
@@ -41,12 +42,16 @@ object ProviderChatClient {
         val visibleToolResults = mutableListOf<String>()
         val pythonExecutions = mutableListOf<PythonExecutionPreview>()
         var activeReasoningLevel = reasoningLevel
-        val pythonRequested = apiFormat != ProviderApiFormat.ANTHROPIC &&
+        val pythonRequested = agentMode == AgentMode.BUILD &&
+            apiFormat != ProviderApiFormat.ANTHROPIC &&
             PythonExecutionIntent.requiresExecution(messages.lastOrNull { it.role == "user" }?.content.orEmpty()) &&
             mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
-        var tools = mcpProtocol?.openAiToolDefinitions().orEmpty()
-        if (pythonRequested) {
-            tools = tools.filter { it.getAsJsonObject("function")?.get("name")?.asString == SandboxMcpTools.TOOL_NAME }
+        val allTools = mcpProtocol?.openAiToolDefinitions().orEmpty()
+        val registeredToolNames = allTools.mapNotNull { it.getAsJsonObject("function")?.get("name")?.asString }.toSet()
+        val allowedToolNames = AgentToolPolicy.availableTools(agentMode, registeredToolNames)
+        var tools = when {
+            pythonRequested -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString == SandboxMcpTools.TOOL_NAME }
+            else -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString in allowedToolNames }
         }
         var retriedWithoutTools = false
         var retriedWithAutomaticChoice = false
@@ -114,6 +119,23 @@ object ProviderChatClient {
             val turn = if (normalizedCall != null) {
                 parsedTurn.copy(content = null, toolCalls = listOf(normalizedCall))
             } else parsedTurn
+
+            val forbiddenCall = turn.toolCalls.firstOrNull {
+                !AgentToolPolicy.canExecute(agentMode, it.name, registeredToolNames)
+            }
+            if (forbiddenCall != null) {
+                return ChatApiResult(
+                    false,
+                    message = if (agentMode == AgentMode.PLAN) {
+                        "Режим планирования запрещает действие «${forbiddenCall.name}». Переключитесь в режим «Выполнение», если хотите выполнить это действие."
+                    } else {
+                        "Инструмент «${forbiddenCall.name}» не зарегистрирован и не может быть выполнен."
+                    },
+                    generatedFiles = generatedFiles.toList(),
+                    toolResults = visibleToolResults.toList(),
+                    pythonExecutions = pythonExecutions.toList()
+                )
+            }
 
             if (turn.toolCalls.isEmpty()) {
                 val answer = turn.content?.takeIf { it.isNotBlank() }
