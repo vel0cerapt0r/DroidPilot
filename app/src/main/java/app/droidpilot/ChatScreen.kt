@@ -636,7 +636,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         selectedModelForRequest.ifBlank { activeProvider.modelId },
                                         key,
                                         requestMessages,
-                                        EmbeddedMcpRuntime(context) { code, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, timeoutMs) }.protocol(),
+                                        EmbeddedMcpRuntime(context) { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }.protocol(),
                                         activeProvider.apiFormat,
                                         AppSettingsStore(context).read().reasoningLevel
                                     )
