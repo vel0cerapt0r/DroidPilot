@@ -11,7 +11,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 object SandboxExecutionBridge {
-    fun execute(remote: Messenger?, source: String, timeoutMs: Int): String {
+    fun execute(remote: Messenger?, source: String, timeoutMs: Int): String =
+        execute(remote, source, "", timeoutMs)
+
+    fun execute(remote: Messenger?, source: String, stdin: String, timeoutMs: Int): String {
         val service = remote ?: error("Изолированная песочница ещё не подключена")
         val response = AtomicReference<String?>()
         val latch = CountDownLatch(1)
@@ -25,6 +28,7 @@ object SandboxExecutionBridge {
         val request = Message.obtain(null, SandboxWorkerService.MSG_RUN).apply {
             data = Bundle().apply {
                 putString(SandboxWorkerService.KEY_SOURCE, source)
+                putString(SandboxWorkerService.KEY_STDIN, stdin)
                 putInt(SandboxWorkerService.KEY_TIMEOUT, timeoutMs)
             }
             replyTo = reply
