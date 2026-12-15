@@ -310,6 +310,25 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                             Text(if (isUser) "Вы" else "DroidPilot", style = MaterialTheme.typography.labelSmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.tertiary)
                             Spacer(Modifier.height(4.dp))
                             if (message.content.isNotBlank()) SelectionContainer { Text(message.content, style = MaterialTheme.typography.bodyMedium, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) }
+                            message.codePreview?.let { code ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Код Python", style = MaterialTheme.typography.labelLarge)
+                                        SelectionContainer {
+                                            Text(
+                                                code,
+                                                fontFamily = FontFamily.Monospace,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             message.attachments.forEach { attachment ->
                                 Text("📎 ${attachment.fileName}", style = MaterialTheme.typography.bodySmall, color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -641,6 +660,15 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         AppSettingsStore(context).read().reasoningLevel
                                     )
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
+                                    }
+                                    result.pythonExecutions.forEach { execution ->
+                                        messages.add(
+                                            ChatMessage(
+                                                "assistant",
+                                                "Результат выполнения Python:\n${execution.output}",
+                                                codePreview = execution.code
+                                            )
+                                        )
                                     }
                                     result.toolResults.forEach { output ->
                                         messages.add(ChatMessage("assistant", "Результат операции:\n$output"))
