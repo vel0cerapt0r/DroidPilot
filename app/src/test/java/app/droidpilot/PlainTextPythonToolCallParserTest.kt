@@ -22,12 +22,12 @@ print(f"Добро пожаловать, {name}!")
     @Test
     fun parsesOptionalStdinArgument() {
         val call = PlainTextPythonToolCallParser.parse(
-            "<tool_call>python.execute<arg_key>code</arg_key><arg_value>name = input()\\nprint(name)</arg_value><arg_key>stdin</arg_key><arg_value>Сергей\\n</arg_value></tool_call>"
+            "<tool_call>python.execute<arg_key>code</arg_key><arg_value>name = input()\nprint(name)</arg_value><arg_key>stdin</arg_key><arg_value>Сергей\n</arg_value></tool_call>"
         )
 
         val arguments = com.google.gson.JsonParser.parseString(call!!.arguments).asJsonObject
-        assertEquals("name = input()\\nprint(name)", arguments.get("code").asString)
-        assertEquals("Сергей\\n", arguments.get("stdin").asString)
+        assertEquals("name = input()\nprint(name)", arguments.get("code").asString)
+        assertEquals("Сергей\n", arguments.get("stdin").asString)
     }
 
     @Test
