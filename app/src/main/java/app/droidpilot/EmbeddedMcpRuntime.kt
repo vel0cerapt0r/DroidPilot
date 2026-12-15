@@ -7,7 +7,7 @@ import com.google.gson.JsonObject
 
 class EmbeddedMcpRuntime(
     private val context: Context,
-    private val pythonExecutor: ((String, Int) -> String)? = null
+    private val pythonExecutor: ((String, String, Int) -> String)? = null
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -139,7 +139,7 @@ class EmbeddedMcpRuntime(
 
 internal fun registerLocalMcpTools(
     tools: MutableList<McpTool>,
-    pythonExecutor: ((String, Int) -> String)?
+    pythonExecutor: ((String, String, Int) -> String)?
 ) {
-    pythonExecutor?.let { tools.add(SandboxMcpTools.create(it)) }
+    pythonExecutor?.let { tools.add(SandboxMcpTools.createWithInput(it)) }
 }
