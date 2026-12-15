@@ -42,7 +42,8 @@ object ChatCompletionCodec {
         modelId: String,
         messages: List<ChatMessage>,
         tools: List<JsonObject> = emptyList(),
-        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
+        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+        toolChoice: String = "auto"
     ): String {
         require(modelId.isNotBlank()) { "Model ID is required" }
         require(messages.isNotEmpty()) { "At least one message is required" }
@@ -98,7 +99,7 @@ object ChatCompletionCodec {
             })
             if (tools.isNotEmpty()) {
                 add("tools", JsonArray().apply { tools.forEach { add(it) } })
-                addProperty("tool_choice", "auto")
+                addProperty("tool_choice", toolChoice)
             }
         }
         return Gson().toJson(root)
