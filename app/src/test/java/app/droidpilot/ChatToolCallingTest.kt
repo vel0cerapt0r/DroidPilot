@@ -26,6 +26,27 @@ class ChatToolCallingTest {
     }
 
     @Test
+    fun requestCanRequireToolChoiceForExplicitExecutionTasks() {
+        val tool = JsonObject().apply {
+            addProperty("type", "function")
+            add("function", JsonObject().apply {
+                addProperty("name", "python.execute")
+                addProperty("description", "Run Python")
+                add("parameters", JsonObject().apply { addProperty("type", "object") })
+            })
+        }
+        val request = JsonParser.parseString(
+            ChatCompletionCodec.requestJson(
+                "model",
+                listOf(ChatMessage("user", "Создай код и запусти его")),
+                listOf(tool),
+                toolChoice = "required"
+            )
+        ).asJsonObject
+        assertEquals("required", request.get("tool_choice").asString)
+    }
+
+    @Test
     fun parsesAssistantToolCalls() {
         val response = """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"phone.status","arguments":"{}"}}]}}]}"""
         val turn = ChatCompletionCodec.parseAssistantTurn(response)
