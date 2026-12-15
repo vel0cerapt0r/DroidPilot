@@ -21,6 +21,8 @@ class McpProtocol(
 ) {
     private val registeredTools = tools.associateBy { it.name }
 
+    fun hasTool(name: String): Boolean = registeredTools.containsKey(name)
+
     fun openAiToolDefinitions(): List<JsonObject> = registeredTools.values.map { tool ->
         JsonObject().apply {
             addProperty("type", "function")
