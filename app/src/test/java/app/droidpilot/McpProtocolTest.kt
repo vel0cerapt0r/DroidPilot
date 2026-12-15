@@ -50,6 +50,16 @@ class McpProtocolTest {
     }
 
     @Test
+    fun reportsWhetherToolIsActuallyRegistered() {
+        val protocol = McpProtocol(listOf(
+            McpTool("python.execute", "Run Python", JsonObject(), { "done" })
+        ))
+
+        assertTrue(protocol.hasTool("python.execute"))
+        assertFalse(protocol.hasTool("shell.execute"))
+    }
+
+    @Test
     fun unknownToolReturnsToolError() {
         val protocol = McpProtocol()
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
