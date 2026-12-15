@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -27,7 +29,7 @@ object GeneratedFilePolicy {
             "File name must not contain a path"
         }
         require(fileName != "." && fileName != ".." && !fileName.contains("..")) { "Invalid file name" }
-        require(fileName.none { it.code < 32 || it in "<>:\"|?*" }) { "File name contains unsupported characters" }
+        require(fileName.none { it.code < 32 || it in "<>:\\\"|?*" }) { "File name contains unsupported characters" }
     }
 
     fun validateMimeType(mimeType: String) {
@@ -86,12 +88,18 @@ class GeneratedFileStore(context: Context) {
                 PdfRenderer(descriptor).use { renderer ->
                     if (renderer.pageCount == 0) return null
                     renderer.openPage(0).use { page ->
-                        val scale = minOf(1f, 1200f / page.width.toFloat())
-                        Bitmap.createBitmap(
+                        // Render at print-like resolution so text remains sharp when fitted to the screen.
+                        val scale = minOf(2.5f, 1800f / page.width.toFloat())
+                        val bitmap = Bitmap.createBitmap(
                             (page.width * scale).toInt().coerceAtLeast(1),
                             (page.height * scale).toInt().coerceAtLeast(1),
                             Bitmap.Config.ARGB_8888
-                        ).also { bitmap -> page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                        )
+                        // PdfRenderer may leave untouched pixels transparent. Paint the page white first
+                        // so the preview never inherits the dialog's gray surface behind the document.
+                        Canvas(bitmap).drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
                     }
                 }
             }
