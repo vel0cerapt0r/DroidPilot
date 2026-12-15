@@ -6,13 +6,13 @@ package app.droidpilot
  */
 internal object PythonExecutionIntent {
     private val explicitExecution = Regex(
-        """(?iu)(созда(й|ть)|напиши|написать|сгенерируй|выполни|выполнить|запусти|запустить|проверь|проверить|вычисли|посчитай|рассчитай|\\b(run|execute|test|calculate|compute)\\b)"""
+        """(?iu)(созда(й|ть)|напиши|написать|сгенерируй|выполни|выполнить|запусти|запустить|проверь|проверить|вычисли|посчитай|рассчитай|\b(run|execute|test|calculate|compute)\b)"""
     )
     private val codeContext = Regex(
-        """(?iu)(код|скрипт|python|программ|\\b(code|script)\\b|спис(ок|ка)|данн(ые|ых)|вычислен)"""
+        """(?iu)(код|скрипт|python|программ|\b(code|script)\b|спис(ок|ка)|данн(ые|ых)|вычислен)"""
     )
     private val noExecution = Regex(
-        """(?iu)(не\\s+(запускай|запускать|выполняй|выполнять)|без\\s+запуска|только\\s+покажи|не\\s+нужно\\s+запускать|don'?t\\s+(run|execute)|do\\s+not\\s+(run|execute)|without\\s+(running|executing))"""
+        """(?iu)(не\s+(запускай|запускать|выполняй|выполнять)|без\s+запуска|только\s+покажи|не\s+нужно\s+запускать|don'?t\s+(run|execute)|do\s+not\s+(run|execute)|without\s+(running|executing))"""
     )
 
     fun requiresExecution(text: String): Boolean {
