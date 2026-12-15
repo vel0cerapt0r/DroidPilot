@@ -28,6 +28,48 @@ class SandboxMcpToolsTest {
     }
 
     @Test
+    fun localPythonToolIsRegisteredBeforePhoneControlGating() {
+        val tools = mutableListOf<McpTool>()
+
+        registerLocalMcpTools(tools) { _, _, _ -> "sandbox ready" }
+
+        assertEquals(listOf(SandboxMcpTools.TOOL_NAME), tools.map { it.name })
+    }
+
+    @Test
+    fun forwardsOptionalStandardInputToSandbox() {
+        var receivedStdin = ""
+        val tool = SandboxMcpTools.createWithInput { _, stdin, _ ->
+            receivedStdin = stdin
+            "ok"
+        }
+
+        val result = tool.handler(JsonObject().apply {
+            addProperty("code", "name = input()")
+            addProperty("stdin", "Сергей\n")
+        })
+
+        assertEquals("Сергей\n", receivedStdin)
+        assertEquals("ok", result)
+    }
+
+    @Test
+    fun rejectsOversizedStandardInputBeforeExecution() {
+        var invoked = false
+        val tool = SandboxMcpTools.createWithInput { _, _, _ -> invoked = true; "unexpected" }
+
+        val error = runCatching {
+            tool.handler(JsonObject().apply {
+                addProperty("code", "print('safe')")
+                addProperty("stdin", "x".repeat(SandboxMcpTools.MAX_STDIN_CHARS + 1))
+            })
+        }.exceptionOrNull()
+
+        assertTrue(error != null)
+        assertTrue(!invoked)
+    }
+
+    @Test
     fun rejectsEmptyAndOversizedPythonBeforeExecution() {
         var invoked = false
         val tool = SandboxMcpTools.create { _, _ -> invoked = true; "unexpected" }

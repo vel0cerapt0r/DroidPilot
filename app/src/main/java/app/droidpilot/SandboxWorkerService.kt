@@ -23,6 +23,7 @@ class SandboxWorkerService : Service() {
         Messenger(Handler(Looper.getMainLooper()) { message ->
             if (message.what == MSG_RUN) {
                 val source = message.data.getString(KEY_SOURCE).orEmpty()
+                val stdin = message.data.getString(KEY_STDIN).orEmpty()
                 val timeout = message.data.getInt(KEY_TIMEOUT, SandboxPolicy.DEFAULT_TIMEOUT_MS.toInt())
                 val replyTo = message.replyTo
                 executor.execute {
@@ -34,7 +35,8 @@ class SandboxWorkerService : Service() {
                             "run",
                             source,
                             SandboxPolicy.timeoutMillis(timeout).toInt(),
-                            SandboxPolicy.MAX_OUTPUT_CHARS
+                            SandboxPolicy.MAX_OUTPUT_CHARS,
+                            stdin
                         ).toString()
                     }.getOrElse { error ->
                         JSONObject()
@@ -65,6 +67,7 @@ class SandboxWorkerService : Service() {
         const val MSG_RUN = 1
         const val MSG_RESULT = 2
         const val KEY_SOURCE = "source"
+        const val KEY_STDIN = "stdin"
         const val KEY_TIMEOUT = "timeout"
         const val KEY_RESULT = "result"
     }
