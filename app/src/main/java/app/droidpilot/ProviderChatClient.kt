@@ -55,13 +55,35 @@ object ProviderChatClient {
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
             }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList()) }
-            // Compatibility fallback for providers that print the PDF function call as plain text.
-            // This parser is deliberately restricted to document.create_pdf and valid JSON arguments.
-            val plainTextPdfCall = if (parsedTurn.toolCalls.isEmpty() && mcpProtocol != null) {
+            // Some models print a tool-call envelope instead of returning structured tool_calls.
+            // Normalize only the exact Python markup we support, and only if that tool is registered.
+            val plainTextPythonCall = if (
+                parsedTurn.toolCalls.isEmpty() && mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
+            ) {
+                PlainTextPythonToolCallParser.parse(parsedTurn.content)
+            } else null
+            // Keep the existing narrowly scoped PDF compatibility path.
+            val plainTextPdfCall = if (
+                parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null &&
+                mcpProtocol?.hasTool(PdfDocumentMcpTools.TOOL_NAME) == true
+            ) {
                 PlainTextPdfToolCallParser.parse(parsedTurn.content)
             } else null
-            val turn = if (plainTextPdfCall != null) {
-                parsedTurn.copy(content = null, toolCalls = listOf(plainTextPdfCall))
+            if (
+                parsedTurn.toolCalls.isEmpty() &&
+                parsedTurn.content?.trim()?.startsWith("<tool_call>") == true &&
+                plainTextPythonCall == null
+            ) {
+                return ChatApiResult(
+                    false,
+                    message = "Модель вернула текстовый вызов инструмента в неподдерживаемом формате или инструмент не зарегистрирован. Выполнение не запускалось.",
+                    generatedFiles = generatedFiles.toList(),
+                    toolResults = visibleToolResults.toList()
+                )
+            }
+            val normalizedCall = plainTextPythonCall ?: plainTextPdfCall
+            val turn = if (normalizedCall != null) {
+                parsedTurn.copy(content = null, toolCalls = listOf(normalizedCall))
             } else parsedTurn
 
             if (turn.toolCalls.isEmpty()) {
