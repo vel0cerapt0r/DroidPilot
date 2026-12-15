@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -713,12 +714,28 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                     if (previewError != null) {
                         Text(previewError!!, color = MaterialTheme.colorScheme.error)
                     } else if (previewBitmap != null) {
-                        Image(
-                            bitmap = previewBitmap!!.asImageBitmap(),
-                            contentDescription = "Предпросмотр ${previewFile!!.fileName}",
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                            contentScale = ContentScale.Fit
-                        )
+                        val bitmap = previewBitmap!!
+                        if (previewFile!!.mimeType == "application/pdf") {
+                            // Keep PDF pages near their natural point size (about 595 dp for A4).
+                            // Fit-to-phone-width makes normal document text unreadably small.
+                            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = "Предпросмотр ${previewFile!!.fileName}",
+                                    modifier = Modifier
+                                        .width(PdfPreviewLayoutPolicy.PAGE_WIDTH_DP.dp)
+                                        .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat()),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+                        } else {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "Предпросмотр ${previewFile!!.fileName}",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
                     } else if (previewText != null) {
                         Text(previewText!!, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     } else {
