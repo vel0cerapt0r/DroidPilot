@@ -18,7 +18,7 @@ class EmbeddedMcpRuntime(
         tools.add(PdfDocumentMcpTools.create(context))
         registerLocalMcpTools(tools, pythonExecutor)
         // Phone-control settings must not disable independent local tools such as Python.
-        if (!settingsStore.read().mcpEnabled) return McpProtocol(tools, authorizeTool = toolApproval)
+        if (!settingsStore.read().mcpEnabled) return createEmbeddedMcpProtocol(tools, toolApproval)
         tools.addAll(listOf(
         McpTool(
             "phone.status",
@@ -103,7 +103,7 @@ class EmbeddedMcpRuntime(
             "Back action dispatched"
         }
     ))
-        return McpProtocol(tools)
+        return createEmbeddedMcpProtocol(tools, toolApproval)
     }
 
     private fun requireAllowed(action: PhoneAction, requireConfirmation: Boolean = true) {
@@ -141,3 +141,9 @@ internal fun registerLocalMcpTools(
 ) {
     pythonExecutor?.let { tools.add(SandboxMcpTools.createWithInput(it)) }
 }
+
+
+internal fun createEmbeddedMcpProtocol(
+    tools: List<McpTool>,
+    toolApproval: ((String, JsonObject) -> String?)?
+): McpProtocol = McpProtocol(tools, authorizeTool = toolApproval)
