@@ -22,13 +22,18 @@ enum class ToolApprovalChoice {
     ALWAYS_DENY
 }
 
+interface PermissionRuleStore {
+    fun read(): List<PermissionRule>
+    fun save(rule: PermissionRule)
+}
+
 /** Persistent allow/deny decisions are scoped to an exact tool and resource pattern. */
-class PermissionApprovalStore(context: Context) {
+class PermissionApprovalStore(context: Context) : PermissionRuleStore {
     private val prefs = context.getSharedPreferences("tool_permissions", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     @Synchronized
-    fun read(): List<PermissionRule> {
+    override fun read(): List<PermissionRule> {
         val raw = prefs.getString("rules", null) ?: return emptyList()
         val type = object : TypeToken<List<StoredRule>>() {}.type
         return runCatching { gson.fromJson<List<StoredRule>>(raw, type).orEmpty() }
@@ -41,7 +46,7 @@ class PermissionApprovalStore(context: Context) {
     }
 
     @Synchronized
-    fun save(rule: PermissionRule) {
+    override fun save(rule: PermissionRule) {
         val updated = read().filterNot { it.action == rule.action && it.resource == rule.resource } + rule
         prefs.edit().putString("rules", gson.toJson(updated.map {
             StoredRule(it.action, it.resource, it.effect.name)
@@ -56,7 +61,7 @@ class PermissionApprovalStore(context: Context) {
  * The tool handler is not entered until this gate returns null.
  */
 class ToolApprovalCoordinator(
-    private val store: PermissionApprovalStore,
+    private val store: PermissionRuleStore,
     private val onApprovalRequested: (ToolApprovalRequest) -> Unit
 ) {
     private data class Pending(val request: ToolApprovalRequest, val latch: CountDownLatch = CountDownLatch(1)) {
