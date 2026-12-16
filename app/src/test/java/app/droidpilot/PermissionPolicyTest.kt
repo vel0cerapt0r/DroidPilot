@@ -46,4 +46,19 @@ class PermissionPolicyTest {
             listOf(PermissionRule("file.*", "docs/*.md", PermissionEffect.ALLOW))
         ))
     }
+
+    @Test
+    fun savedDenyIsHonoredAndConfiguredAllowRemainsExplicit() {
+        val savedDeny = listOf(PermissionRule("file.create", "private/*", PermissionEffect.DENY))
+        assertEquals(PermissionEffect.DENY, PermissionPolicy.evaluate("file.create", "private/a.txt", emptyList(), savedDeny))
+        assertEquals(
+            PermissionEffect.ALLOW,
+            PermissionPolicy.evaluate(
+                "file.create",
+                "private/a.txt",
+                listOf(PermissionRule("file.create", "private/*", PermissionEffect.ALLOW)),
+                savedDeny
+            )
+        )
+    }
 }
