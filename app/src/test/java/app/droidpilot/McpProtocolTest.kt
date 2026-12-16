@@ -87,4 +87,25 @@ class McpProtocolTest {
         assertTrue(result.get("isError").asBoolean)
         assertEquals("User denied this action", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
     }
+
+    @Test
+    fun approvedToolRunsOnlyAfterApprovalCallback() {
+        var executed = false
+        var approvedArguments = ""
+        val protocol = McpProtocol(
+            tools = listOf(McpTool("python.execute", "Run code", JsonObject(), { args ->
+                executed = true
+                "executed"
+            })),
+            authorizeTool = { name, args ->
+                approvedArguments = "$name:${args.toString()}"
+                null
+            }
+        )
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"python.execute","arguments":{"code":"print(1)"}}}""")
+        val result = JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result")
+        assertTrue(executed)
+        assertEquals("python.execute:{\"code\":\"print(1)\"}", approvedArguments)
+        assertEquals("executed", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
+    }
 }
