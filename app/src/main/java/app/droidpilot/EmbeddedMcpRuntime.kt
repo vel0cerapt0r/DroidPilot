@@ -110,11 +110,8 @@ class EmbeddedMcpRuntime(
         val settings = settingsStore.read()
         check(PhoneControlPolicy.isAllowed(settings, action)) { "Action is disabled in Phone Control settings" }
         check(PhoneAccessibilityService.isConnected()) { "Enable DroidPilot Accessibility service first" }
-        if (requireConfirmation) {
-            check(!settings.requireConfirmation) {
-                "This action requires user confirmation. Confirmation UI is not connected yet; disable confirmation only if you accept this risk."
-            }
-        }
+        // User confirmation is enforced centrally by McpProtocol's approval gate
+        // before this handler is entered; do not block an already-approved action here.
     }
 
     private fun JsonObject.requiredFloat(key: String): Float =
