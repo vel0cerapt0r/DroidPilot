@@ -153,6 +153,13 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     }
     var isSending by remember { mutableStateOf(false) }
     var agentMode by remember { mutableStateOf(AgentMode.BUILD) }
+    var pendingToolApproval by remember { mutableStateOf<ToolApprovalRequest?>(null) }
+    val approvalStore = remember(context) { PermissionApprovalStore(context) }
+    val approvalCoordinator = remember(context) {
+        ToolApprovalCoordinator(approvalStore) { request ->
+            Handler(Looper.getMainLooper()).post { pendingToolApproval = request }
+        }
+    }
     var isGeneratingImage by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(false) }
     var source by remember { mutableStateOf("print('Привет из DroidPilot!')\n\nfor i in range(3):\n    print(i)") }
@@ -669,7 +676,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         selectedModelForRequest.ifBlank { activeProvider.modelId },
                                         key,
                                         requestMessages,
-                                        EmbeddedMcpRuntime(context) { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }.protocol(),
+                                        EmbeddedMcpRuntime(context, pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }, toolApproval = { name, args -> approvalCoordinator.authorize(name, args) }).protocol(),
                                         activeProvider.apiFormat,
                                         AppSettingsStore(context).read().reasoningLevel,
                                         agentMode
@@ -787,4 +794,52 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
             dismissButton = { TextButton(onClick = { previewFile = null }) { Text("Закрыть") } }
         )
     }
+    if (pendingToolApproval != null) {
+        val request = pendingToolApproval!!
+        AlertDialog(
+            onDismissRequest = {
+                approvalCoordinator.resolve(request.id, ToolApprovalChoice.DENY_ONCE)
+                pendingToolApproval = null
+            },
+            title = { Text("Подтверждение действия") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Инструмент: ${request.toolName}", style = MaterialTheme.typography.titleSmall)
+                    Text("Ресурс: ${request.resource}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Аргументы:", style = MaterialTheme.typography.labelLarge)
+                    SelectionContainer {
+                        Text(request.argumentsPreview, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    Row {
+                        TextButton(onClick = {
+                            approvalCoordinator.resolve(request.id, ToolApprovalChoice.ALLOW_ONCE)
+                            pendingToolApproval = null
+                        }) { Text("Разрешить один раз") }
+                        TextButton(onClick = {
+                            approvalCoordinator.resolve(request.id, ToolApprovalChoice.ALWAYS_ALLOW)
+                            pendingToolApproval = null
+                        }) { Text("Всегда разрешать") }
+                    }
+                    Row {
+                        TextButton(onClick = {
+                            approvalCoordinator.resolve(request.id, ToolApprovalChoice.DENY_ONCE)
+                            pendingToolApproval = null
+                        }) { Text("Отклонить") }
+                        TextButton(onClick = {
+                            approvalCoordinator.resolve(request.id, ToolApprovalChoice.ALWAYS_DENY)
+                            pendingToolApproval = null
+                        }) { Text("Всегда запрещать") }
+                    }
+                }
+            }
+        )
+    }
+
 }
