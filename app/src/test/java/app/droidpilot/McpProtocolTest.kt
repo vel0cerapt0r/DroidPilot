@@ -65,4 +65,26 @@ class McpProtocolTest {
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
         assertTrue(JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
     }
+
+    @Test
+    fun approvalGateRunsBeforeToolHandlerAndCanBlockExecution() {
+        var executed = false
+        var requestedTool = ""
+        val protocol = McpProtocol(
+            tools = listOf(McpTool("file.create", "Create file", JsonObject(), {
+                executed = true
+                "created"
+            })),
+            authorizeTool = { name, _ ->
+                requestedTool = name
+                "User denied this action"
+            }
+        )
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"file.create","arguments":{}}}""")
+        val result = JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result")
+        assertEquals("file.create", requestedTool)
+        assertFalse(executed)
+        assertTrue(result.get("isError").asBoolean)
+        assertEquals("User denied this action", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
+    }
 }
