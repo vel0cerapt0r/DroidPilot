@@ -31,10 +31,9 @@ object PermissionPolicy {
     ): PermissionEffect {
         val configured = rules.lastOrNull { it.matches(action, resource) }?.effect
         if (configured == PermissionEffect.DENY) return PermissionEffect.DENY
-        if (savedApprovals.any { it.effect == PermissionEffect.ALLOW && it.matches(action, resource) }) {
-            return PermissionEffect.ALLOW
-        }
-        return configured ?: PermissionEffect.ASK
+        if (configured == PermissionEffect.ALLOW) return PermissionEffect.ALLOW
+        val saved = savedApprovals.lastOrNull { it.matches(action, resource) }?.effect
+        return saved ?: configured ?: PermissionEffect.ASK
     }
 
     private fun PermissionRule.matches(actionValue: String, resourceValue: String): Boolean =
