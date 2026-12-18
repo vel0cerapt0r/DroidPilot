@@ -17,6 +17,8 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
     val store = remember(context) { PhoneControlSettingsStore(context) }
     var settings by remember { mutableStateOf(store.read()) }
     var accessibilityConnected by remember { mutableStateOf(PhoneAccessibilityService.isConnected()) }
+    val permissionStore = remember(context) { PermissionApprovalStore(context) }
+    var permissionRules by remember { mutableStateOf(permissionStore.read()) }
 
     fun update(next: PhoneControlSettings) {
         settings = next
@@ -48,6 +50,40 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
                     OutlinedButton(onClick = {
                         accessibilityConnected = PhoneAccessibilityService.isConnected()
                     }) { Text("Проверить") }
+                }
+            }
+        }
+        HorizontalDivider()
+        Text("Сохранённые разрешения", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Здесь можно отозвать ранее сохранённое разрешение или запрет для конкретного инструмента и ресурса.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (permissionRules.isEmpty()) {
+            Text("Сохранённых правил пока нет.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            permissionRules.forEach { rule ->
+                Card {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(rule.action, style = MaterialTheme.typography.titleSmall)
+                            Text(rule.resource, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (rule.effect == PermissionEffect.ALLOW) "Всегда разрешать" else "Всегда запрещать",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (rule.effect == PermissionEffect.ALLOW) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                        }
+                        TextButton(onClick = {
+                            permissionStore.remove(rule)
+                            permissionRules = permissionStore.read()
+                        }) { Text("Отозвать") }
+                    }
                 }
             }
         }
