@@ -712,7 +712,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         )
                                         if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                     }
-                                    val recentMessages = messages.takeLast(20).toList()
+                                    val recentMessages = ConversationContextPolicy.compact(messages.toList())
                                     val conversationIdForRequest = currentConversationId
                                     var requestTimeline = toolTimeline
                                     val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
