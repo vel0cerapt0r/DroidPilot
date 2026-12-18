@@ -14,4 +14,14 @@ class AnthropicMessagesCodecTest {
         assertTrue(high.contains("\"budget_tokens\":6144"))
         assertTrue(high.contains("\"max_tokens\":8192"))
     }
+    @Test
+    fun enablesServerSentEventsWhenStreamingIsRequested() {
+        val messages = listOf(ChatMessage("user", "Потоковый ответ"))
+        val streaming = AnthropicMessagesCodec.requestJson("claude-model", messages, stream = true)
+        val ordinary = AnthropicMessagesCodec.requestJson("claude-model", messages)
+
+        assertTrue(streaming.contains("\"stream\":true"))
+        assertTrue(!ordinary.contains("\"stream\""))
+    }
+
 }
