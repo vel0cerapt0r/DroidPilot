@@ -277,7 +277,7 @@ object ProviderChatClient {
                             eventStream = line.startsWith("event:") || line.startsWith("data:") || line.startsWith(":")
                         }
                         if (eventStream) parser.accept(line, onTextDelta)
-                        else raw.append(line).append('\\n')
+                        else raw.append(line).append('\n')
                     }
                 }
                 if (eventStream) HttpResult(true, message = "OK", assistantTurn = parser.result())
