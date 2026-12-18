@@ -19,7 +19,7 @@ This document maps OpenCode concepts to the native Android implementation. It is
 | Tool registry and execution loop | Embedded MCP registry and bounded tool-call loop | Typed tool lifecycle, progress events, cancellation and structured outputs |
 | Permissions: allow / ask / deny | Phone-specific settings; Plan mode hard-denies side effects | Central policy rules by tool/resource, approval UI, session-scoped and persistent grants |
 | Sessions and messages | JSON-backed ChatHistoryStore and conversation selector | Durable message/tool event timeline, resume after process death, fork and rename |
-| Streaming and events | Provider requests currently use non-streaming responses | Stream text and tool progress; cancellation and reconnect-safe UI |
+| Streaming and events | OpenAI-compatible SSE text/tool-call streaming and live tool progress in chat; Anthropic remains non-streaming | Add Anthropic streaming, cancellation and reconnect-safe persisted event timeline |
 | Compaction | Recent-message window only | Context-budget tracking, summary checkpoint and preserved recent messages |
 | Snapshots / undo | Generated files and workspace export; no general file rollback | Per-task workspace snapshots and safe undo for files the app itself changed |
 | MCP servers | Embedded local MCP JSON-RPC runtime | Remote MCP transports, authentication, connection state and per-server permissions |
@@ -49,7 +49,7 @@ The allowlist is intentionally conservative. Add a tool to Plan only after its h
 
 1. **Agent and tool policy foundation** — Build/Plan profiles and execution-time allowlist (implemented).
 2. **Central permission service** — ordered allow/ask/deny rules, pending approval records, one-time and session grants, and a visible approval/rejection UI. A denial must never be silently retried as an allowed operation.
-3. **Streaming agent loop** — incremental text and tool-call assembly, visible tool status/results, stop/cancel and bounded retries. Preserve compatibility with non-streaming providers.
+3. **Streaming agent loop** — OpenAI-compatible SSE text and partial tool-call assembly plus visible tool status/results are implemented. Anthropic currently retains the non-streaming path. Next: cancellation, persisted/reconnect-safe events and Anthropic SSE.
 4. **Session timeline** — persist user/assistant/tool events and active execution state; restore unfinished sessions after Android process recreation.
 5. **Context management** — model context metadata, approximate token accounting, summary checkpoints and compaction that preserves recent messages and critical task facts.
 6. **Workspace and undo** — project roots using Storage Access Framework; capture only files changed by DroidPilot; preview a rollback before applying it. This is not a substitute for backups.
