@@ -27,7 +27,7 @@ class ConversationContextPolicyTest {
 
         val compacted = ConversationContextPolicy.compact(messages, maxRecentMessages = 6)
 
-        assertEquals("system", compacted.first().role)
+        assertEquals("user", compacted.first().role)
         assertTrue(compacted.first().content.contains("Вопрос 0"))
         assertTrue(compacted.first().content.contains("Ответ 0"))
         assertEquals(messages.takeLast(6), compacted.drop(1))
