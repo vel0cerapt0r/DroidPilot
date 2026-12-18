@@ -44,4 +44,19 @@ class AnthropicStreamParserTest {
         assertEquals(listOf("A", "B"), deltas)
         assertEquals("AB", parser.result().content)
     }
+    @Test
+    fun rejectsMalformedToolInputInsteadOfExecutingIt() {
+        val parser = AnthropicStreamParser()
+        parser.accept("""data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tool-2","name":"python.execute","input":{}}}""")
+        parser.accept("""data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"not-json"}}""")
+
+        var rejected = false
+        try {
+            parser.result()
+        } catch (_: Exception) {
+            rejected = true
+        }
+        assertEquals(true, rejected)
+    }
+
 }
