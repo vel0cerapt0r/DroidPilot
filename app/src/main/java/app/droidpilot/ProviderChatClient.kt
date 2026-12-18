@@ -265,7 +265,7 @@ object ProviderChatClient {
                     while (true) {
                         val line = input.readLine() ?: break
                         if (firstLine == null && line.isNotBlank()) firstLine = line
-                        if (firstLine?.let { it.startsWith("data:") || it.startsWith(":") || it.startsWith("event:") } == true) {
+                        if (firstLine?.let { it.startsWith("data:") || it.startsWith(":") || it.startsWith("event:") || it.startsWith("id:") || it.startsWith("retry:") } == true) {
                             parser.accept(line)
                             if (line.startsWith("data:") && !line.contains("[DONE]")) {
                                 runCatching {
