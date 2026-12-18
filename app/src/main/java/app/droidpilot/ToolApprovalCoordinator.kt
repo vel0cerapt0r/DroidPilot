@@ -125,18 +125,20 @@ class ToolApprovalCoordinator(
 
     /** Rejects all pending prompts so a stopped agent cannot remain blocked on approval. */
     fun cancelPending() {
-        val waiting = synchronized(lock) { pending.values.toList() }
-        waiting.forEach {
-            it.choice = ToolApprovalChoice.DENY_ONCE
-            it.latch.countDown()
+        synchronized(lock) {
+            pending.values.forEach {
+                it.choice = ToolApprovalChoice.DENY_ONCE
+                it.latch.countDown()
+            }
         }
     }
 
-    fun resolve(requestId: String, choice: ToolApprovalChoice): Boolean {
-        val waiting = synchronized(lock) { pending[requestId] } ?: return false
+    fun resolve(requestId: String, choice: ToolApprovalChoice): Boolean = synchronized(lock) {
+        val waiting = pending[requestId] ?: return@synchronized false
+        if (waiting.latch.count == 0L) return@synchronized false
         waiting.choice = choice
         waiting.latch.countDown()
-        return true
+        true
     }
 
     private fun resourceFor(toolName: String, arguments: JsonObject): String {
