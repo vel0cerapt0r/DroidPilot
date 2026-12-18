@@ -305,9 +305,6 @@ object ProviderChatClient {
                 }
                 if (firstLine?.let { it.startsWith("data:") || it.startsWith(":") || it.startsWith("event:") } == true) HttpResult(true, message = "OK", assistantTurn = parser.result())
                 else HttpResult(true, raw.toString(), "OK")
-            } else {
-                val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                HttpResult(true, responseBody, "OK")
             }
         } catch (_: Exception) {
             if (cancellation.isCancelled) HttpResult(false, message = "Выполнение остановлено пользователем")
