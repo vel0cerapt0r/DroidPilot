@@ -44,6 +44,7 @@ class AnthropicStreamParserTest {
         assertEquals(listOf("A", "B"), deltas)
         assertEquals("AB", parser.result().content)
     }
+
     @Test
     fun rejectsMalformedToolInputInsteadOfExecutingIt() {
         val parser = AnthropicStreamParser()
@@ -58,5 +59,4 @@ class AnthropicStreamParserTest {
         }
         assertEquals(true, rejected)
     }
-
 }
