@@ -282,7 +282,7 @@ object ProviderChatClient {
                 }
                 if (eventStream) HttpResult(true, message = "OK", assistantTurn = parser.result())
                 else HttpResult(true, raw.toString(), "OK")
-            } else if (!anthropic) {
+            } else {
                 val parser = OpenAiStreamParser()
                 val raw = StringBuilder()
                 var firstLine: String? = null
