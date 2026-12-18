@@ -674,6 +674,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                         FilledIconButton(
                             onClick = {
                                 activeCancellation?.cancel()
+                                approvalCoordinator.cancelPending()
                                 status = "Останавливаю выполнение. Уже запущенный инструмент может завершиться перед остановкой."
                             },
                             enabled = activeCancellation != null
