@@ -3,6 +3,8 @@ package app.droidpilot
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.HttpURLConnection
+import java.net.URL
 
 class AgentCancellationTest {
     @Test
@@ -31,4 +33,28 @@ class AgentCancellationTest {
 
         assertFalse(reachedNextStep)
     }
+    @Test
+    fun cancellingDisconnectsTheActiveProviderRequest() {
+        val cancellation = AgentCancellation()
+        val connection = FakeHttpURLConnection()
+
+        assertTrue(cancellation.attach(connection))
+        cancellation.cancel()
+
+        assertTrue(connection.disconnected)
+        assertTrue(cancellation.isCancelled)
+    }
+
+    private class FakeHttpURLConnection : HttpURLConnection(URL("http://localhost")) {
+        var disconnected = false
+
+        override fun disconnect() {
+            disconnected = true
+        }
+
+        override fun usingProxy(): Boolean = false
+
+        override fun connect() = Unit
+    }
+
 }
