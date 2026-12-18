@@ -33,6 +33,7 @@ object ProviderChatClient {
         apiFormat: String = ProviderApiFormat.OPENAI,
         reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
         agentMode: AgentMode = AgentMode.BUILD,
+        cancellation: AgentCancellation = AgentCancellation(),
         onExecutionEvent: (AgentExecutionEvent) -> Unit = {},
         onTextDelta: (String) -> Unit = {}
     ): ChatApiResult {
@@ -58,24 +59,26 @@ object ProviderChatClient {
         var retriedWithoutTools = false
         var retriedWithAutomaticChoice = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
+            if (cancellation.isCancelled) return ChatApiResult(false, message = "Выполнение остановлено пользователем", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
             val toolChoice = if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto"
-            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice, onTextDelta)
+            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice, onTextDelta, cancellation)
             if (!response.success && shouldRetryWithoutReasoning(response.status, response.body, activeReasoningLevel)) {
                 activeReasoningLevel = ReasoningLevel.AUTO
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto", onTextDelta)
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto", onTextDelta, cancellation)
             }
             if (!response.success && pythonRequested && !retriedWithAutomaticChoice &&
                 shouldRetryWithAutomaticToolChoice(response.status, response.body)) {
                 retriedWithAutomaticChoice = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto", onTextDelta)
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto", onTextDelta, cancellation)
             }
             if (!response.success && shouldRetryWithoutTools(response.status, tools.isNotEmpty(), retriedWithoutTools)) {
                 // Routers such as am/free may select a model that does not support tool calling.
                 // Retry the same user request once without tool definitions.
                 tools = emptyList()
                 retriedWithoutTools = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto", onTextDelta, cancellation)
             }
+            if (cancellation.isCancelled) return ChatApiResult(false, message = "Выполнение остановлено пользователем", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
             if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
             val parsedTurn = runCatching {
                 response.assistantTurn ?: if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
@@ -160,6 +163,7 @@ object ProviderChatClient {
 
             conversation.add(ChatMessage("assistant", turn.content.orEmpty(), toolCalls = turn.toolCalls))
             turn.toolCalls.forEach { call ->
+                if (cancellation.isCancelled) return ChatApiResult(false, message = "Выполнение остановлено пользователем", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
                 val parsedArguments = runCatching { JsonParser.parseString(call.arguments).asJsonObject }
                 onExecutionEvent(AgentExecutionEvent.ToolStarted(call.id, call.name, call.arguments.take(2400)))
                 val outcome = runCatching {
@@ -229,7 +233,8 @@ object ProviderChatClient {
         apiFormat: String,
         reasoningLevel: ReasoningLevel,
         toolChoice: String = "auto",
-        onTextDelta: (String) -> Unit = {}
+        onTextDelta: (String) -> Unit = {},
+        cancellation: AgentCancellation
     ): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
@@ -251,6 +256,7 @@ object ProviderChatClient {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", if (anthropic) "application/json" else "text/event-stream, application/json")
             }
+            if (!cancellation.attach(connection)) return HttpResult(false, message = "Выполнение остановлено пользователем")
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -285,9 +291,10 @@ object ProviderChatClient {
                 HttpResult(true, responseBody, "OK")
             }
         } catch (_: Exception) {
-            HttpResult(false, message = "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера")
+            if (cancellation.isCancelled) HttpResult(false, message = "Выполнение остановлено пользователем")
+            else HttpResult(false, message = "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера")
         } finally {
-            connection?.disconnect()
+            connection?.let { cancellation.detach(it); it.disconnect() }
         }
     }
 }
