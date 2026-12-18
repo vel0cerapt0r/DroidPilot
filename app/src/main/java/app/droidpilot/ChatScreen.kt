@@ -679,6 +679,8 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                 status = null
                                 toolTimeline = emptyList()
                                 isSending = true
+                                val streamingMessageIndex = messages.size
+                                messages.add(ChatMessage("assistant", ""))
                                 val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
                                 val customInstructions = InstructionComposer.compose(InstructionStore(context).list(), activePluginIds = enabledPluginIds)
                                 val systemPrompt = buildString {
@@ -726,6 +728,14 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             Handler(Looper.getMainLooper()).post {
                                                 toolTimeline = AgentExecutionTimeline.apply(toolTimeline, event)
                                             }
+                                        },
+                                        onTextDelta = { delta ->
+                                            Handler(Looper.getMainLooper()).post {
+                                                val current = messages.getOrNull(streamingMessageIndex)
+                                                if (current?.role == "assistant") {
+                                                    messages[streamingMessageIndex] = current.copy(content = current.content + delta)
+                                                }
+                                            }
                                         }
                                     )
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
@@ -743,16 +753,19 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         messages.add(ChatMessage("assistant", "Результат операции:\n$output"))
                                     }
                                     if (result.generatedFiles.isNotEmpty()) {
-                                        messages.add(
-                                            ChatMessage(
-                                                "assistant",
-                                                result.assistantText ?: "Файл создан и готов к скачиванию.",
-                                                generatedFiles = result.generatedFiles
-                                            )
+                                        messages[streamingMessageIndex] = ChatMessage(
+                                            "assistant",
+                                            result.assistantText ?: "Файл создан и готов к скачиванию.",
+                                            generatedFiles = result.generatedFiles
                                         )
                                     } else if (result.success && result.assistantText != null) {
-                                        messages.add(ChatMessage("assistant", result.assistantText))
-                                    } else status = result.message
+                                        messages[streamingMessageIndex] = ChatMessage("assistant", result.assistantText)
+                                    } else {
+                                        if (messages.getOrNull(streamingMessageIndex)?.content.isNullOrBlank()) {
+                                            messages.removeAt(streamingMessageIndex)
+                                        }
+                                        status = result.message
+                                    }
                                     isSending = false
                                 }
                             }
