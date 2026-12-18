@@ -33,7 +33,8 @@ object ProviderChatClient {
         apiFormat: String = ProviderApiFormat.OPENAI,
         reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
         agentMode: AgentMode = AgentMode.BUILD,
-        onExecutionEvent: (AgentExecutionEvent) -> Unit = {}
+        onExecutionEvent: (AgentExecutionEvent) -> Unit = {},
+        onTextDelta: (String) -> Unit = {}
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
@@ -58,15 +59,15 @@ object ProviderChatClient {
         var retriedWithAutomaticChoice = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
             val toolChoice = if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto"
-            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice)
+            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice, onTextDelta)
             if (!response.success && shouldRetryWithoutReasoning(response.status, response.body, activeReasoningLevel)) {
                 activeReasoningLevel = ReasoningLevel.AUTO
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto")
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto", onTextDelta)
             }
             if (!response.success && pythonRequested && !retriedWithAutomaticChoice &&
                 shouldRetryWithAutomaticToolChoice(response.status, response.body)) {
                 retriedWithAutomaticChoice = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
+                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto", onTextDelta)
             }
             if (!response.success && shouldRetryWithoutTools(response.status, tools.isNotEmpty(), retriedWithoutTools)) {
                 // Routers such as am/free may select a model that does not support tool calling.
@@ -77,7 +78,7 @@ object ProviderChatClient {
             }
             if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
             val parsedTurn = runCatching {
-                if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
+                response.assistantTurn ?: if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
             }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList()) }
@@ -215,7 +216,8 @@ object ProviderChatClient {
         val success: Boolean,
         val body: String? = null,
         val message: String,
-        val status: Int? = null
+        val status: Int? = null,
+        val assistantTurn: ChatAssistantTurn? = null
     )
 
     private fun post(
@@ -226,13 +228,14 @@ object ProviderChatClient {
         tools: List<JsonObject>,
         apiFormat: String,
         reasoningLevel: ReasoningLevel,
-        toolChoice: String = "auto"
+        toolChoice: String = "auto",
+        onTextDelta: (String) -> Unit = {}
     ): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
             val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
             val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel)
-                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice)
+                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice, stream = true)
             val endpoint = if (anthropic) "/messages" else "/chat/completions"
             connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -246,15 +249,39 @@ object ProviderChatClient {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", if (anthropic) "application/json" else "text/event-stream, application/json")
             }
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
+                val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 HttpResult(false, body = responseBody, message = providerHttpErrorMessage(status, responseBody, endpoint), status = status)
+            } else if (!anthropic) {
+                val parser = OpenAiStreamParser()
+                val raw = StringBuilder()
+                var firstLine: String? = null
+                stream?.bufferedReader(Charsets.UTF_8)?.use { input ->
+                    while (true) {
+                        val line = input.readLine() ?: break
+                        if (firstLine == null && line.isNotBlank()) firstLine = line
+                        if (firstLine?.startsWith("data:") == true) {
+                            parser.accept(line)
+                            if (line.startsWith("data:") && !line.contains("[DONE]")) {
+                                runCatching {
+                                    val delta = JsonParser.parseString(line.removePrefix("data:").trim()).asJsonObject
+                                        .getAsJsonArray("choices")?.firstOrNull()?.asJsonObject?.getAsJsonObject("delta")
+                                        ?.get("content")?.takeUnless { it.isJsonNull }?.asString
+                                    if (!delta.isNullOrEmpty()) onTextDelta(delta)
+                                }
+                            }
+                        } else raw.append(line).append('\n')
+                    }
+                }
+                if (firstLine?.startsWith("data:") == true) HttpResult(true, message = "OK", assistantTurn = parser.result())
+                else HttpResult(true, raw.toString(), "OK")
             } else {
+                val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 HttpResult(true, responseBody, "OK")
             }
         } catch (_: Exception) {
