@@ -14,6 +14,22 @@ class ToolApprovalCoordinatorTest {
             rules.removeAll { it.action == rule.action && it.resource == rule.resource }
             rules += rule
         }
+        override fun remove(rule: PermissionRule) {
+            rules.removeAll { it.action == rule.action && it.resource == rule.resource }
+        }
+    }
+
+    @Test
+    fun removingSavedRuleRevokesOnlyThatToolAndResourcePermission() {
+        val store = MemoryRuleStore()
+        val first = PermissionRule("file.create", "reports/*", PermissionEffect.ALLOW)
+        val second = PermissionRule("python.execute", "python/workspace", PermissionEffect.DENY)
+        store.save(first)
+        store.save(second)
+
+        store.remove(first)
+
+        assertEquals(listOf(second), store.read())
     }
 
     @Test
