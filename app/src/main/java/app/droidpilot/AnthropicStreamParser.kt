@@ -45,7 +45,6 @@ class AnthropicStreamParser {
                         text.append(it)
                         if (it.isNotEmpty()) onTextDelta(it)
                     }
-                    content.getAsJsonObject("input")?.let { block.inputJson.append(it.toString()) }
                 }
                 "content_block_delta" -> {
                     val index = root.get("index")?.asInt ?: return
