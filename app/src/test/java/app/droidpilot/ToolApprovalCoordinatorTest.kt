@@ -51,13 +51,19 @@ class ToolApprovalCoordinatorTest {
     @Test
     fun cancellingPendingApprovalRejectsTheToolWithoutWaitingForTimeout() {
         lateinit var coordinator: ToolApprovalCoordinator
-        coordinator = ToolApprovalCoordinator(MemoryRuleStore()) {
+        var requestId: String? = null
+        val store = MemoryRuleStore()
+        coordinator = ToolApprovalCoordinator(store) { request ->
+            requestId = request.id
             coordinator.cancelPending()
         }
 
         val result = coordinator.authorize("phone.tap", JsonObject())
 
         assertTrue(result.orEmpty().contains("отклонил"))
+        assertTrue(requestId != null)
+        assertTrue(!coordinator.resolve(requestId!!, ToolApprovalChoice.ALWAYS_ALLOW))
+        assertTrue(store.read().isEmpty())
     }
 
     @Test
