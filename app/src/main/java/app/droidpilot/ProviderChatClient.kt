@@ -32,7 +32,8 @@ object ProviderChatClient {
         mcpProtocol: McpProtocol? = null,
         apiFormat: String = ProviderApiFormat.OPENAI,
         reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
-        agentMode: AgentMode = AgentMode.BUILD
+        agentMode: AgentMode = AgentMode.BUILD,
+        onExecutionEvent: (AgentExecutionEvent) -> Unit = {}
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
@@ -158,8 +159,11 @@ object ProviderChatClient {
 
             conversation.add(ChatMessage("assistant", turn.content.orEmpty(), toolCalls = turn.toolCalls))
             turn.toolCalls.forEach { call ->
-                val toolResult = runCatching {
-                    val arguments = JsonParser.parseString(call.arguments).asJsonObject
+                val arguments = runCatching { JsonParser.parseString(call.arguments).asJsonObject }.getOrElse {
+                    JsonObject()
+                }
+                onExecutionEvent(AgentExecutionEvent.ToolStarted(call.id, call.name, arguments.toString().take(2400)))
+                val outcome = runCatching {
                     val request = JsonObject().apply {
                         addProperty("jsonrpc", "2.0")
                         addProperty("id", call.id)
@@ -173,10 +177,13 @@ object ProviderChatClient {
                         ?: error("MCP returned no response")
                     val root = JsonParser.parseString(result).asJsonObject
                     val content = root.getAsJsonObject("result")?.getAsJsonArray("content")
-                    content?.firstOrNull()?.asJsonObject?.get("text")?.asString
+                    val resultText = content?.firstOrNull()?.asJsonObject?.get("text")?.asString
                         ?: root.getAsJsonObject("error")?.get("message")?.asString
                         ?: "MCP tool returned no content"
-                }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" }
+                    resultText to (root.getAsJsonObject("result")?.get("isError")?.asBoolean == true)
+                }.getOrElse { "MCP tool error: ${it.message ?: "invalid arguments"}" to true }
+                val toolResult = outcome.first
+                onExecutionEvent(AgentExecutionEvent.ToolFinished(call.id, toolResult.take(4000), outcome.second))
                 if (call.name == SandboxMcpTools.TOOL_NAME) {
                     val code = runCatching { JsonParser.parseString(call.arguments).asJsonObject.get("code")?.asString.orEmpty() }.getOrDefault("")
                     pythonExecutions += PythonExecutionPreview(code, toolResult)
