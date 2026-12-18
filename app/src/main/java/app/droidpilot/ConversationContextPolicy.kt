@@ -35,7 +35,7 @@ object ConversationContextPolicy {
             .coerceIn(512, MAX_SUMMARY_CHARS)
         val summary = summarize(messages.take(start), summaryLimit)
         return if (summary.isBlank()) recent
-        else listOf(ChatMessage("system", summary)) + recent
+        else listOf(ChatMessage("user", summary)) + recent
     }
 
     private fun safeBoundary(messages: List<ChatMessage>, requested: Int): Int {
