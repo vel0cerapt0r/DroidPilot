@@ -239,7 +239,7 @@ object ProviderChatClient {
         var connection: HttpURLConnection? = null
         return try {
             val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
-            val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel)
+            val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel, stream = true)
                 else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice, stream = true)
             val endpoint = if (anthropic) "/messages" else "/chat/completions"
             val activeConnection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
@@ -254,7 +254,7 @@ object ProviderChatClient {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", if (anthropic) "application/json" else "text/event-stream, application/json")
+                setRequestProperty("Accept", "text/event-stream, application/json")
             }
             connection = activeConnection
             if (!cancellation.attach(activeConnection)) return HttpResult(false, message = "Выполнение остановлено пользователем")
@@ -264,6 +264,24 @@ object ProviderChatClient {
             if (status !in 200..299) {
                 val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 HttpResult(false, body = responseBody, message = providerHttpErrorMessage(status, responseBody, endpoint), status = status)
+            } else if (anthropic) {
+                val parser = AnthropicStreamParser()
+                val raw = StringBuilder()
+                var firstLine: String? = null
+                var eventStream = false
+                stream?.bufferedReader(Charsets.UTF_8)?.use { input ->
+                    while (true) {
+                        val line = input.readLine() ?: break
+                        if (firstLine == null && line.isNotBlank()) {
+                            firstLine = line
+                            eventStream = line.startsWith("event:") || line.startsWith("data:") || line.startsWith(":")
+                        }
+                        if (eventStream) parser.accept(line, onTextDelta)
+                        else raw.append(line).append('\\n')
+                    }
+                }
+                if (eventStream) HttpResult(true, message = "OK", assistantTurn = parser.result())
+                else HttpResult(true, raw.toString(), "OK")
             } else if (!anthropic) {
                 val parser = OpenAiStreamParser()
                 val raw = StringBuilder()
