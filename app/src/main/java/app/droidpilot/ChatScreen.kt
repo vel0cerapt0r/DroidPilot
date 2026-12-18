@@ -57,6 +57,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
     val historyStore = remember(context) { ChatHistoryStore(context) }
+    val executionHistoryStore = remember(context) { AgentExecutionHistoryStore(context) }
     val scope = rememberCoroutineScope()
     val configuredProviders = remember(store) { mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) } }
     var activeProviderId by remember { mutableStateOf(store.defaultProvider()?.id) }
@@ -224,6 +225,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
             }
             currentConversationId = ChatHistoryStore.newId()
             messages.clear()
+            toolTimeline = emptyList()
             pendingAttachments.clear()
             status = null
             input = ""
@@ -240,6 +242,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
         currentConversationId = conversation.id
         messages.clear()
         messages.addAll(conversation.messages)
+        toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.load(conversation.id) }
         pendingAttachments.clear()
         status = null
         input = ""
@@ -251,6 +254,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
         loaded.firstOrNull()?.let { latest ->
             currentConversationId = latest.id
             messages.addAll(latest.messages)
+            toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.load(latest.id) }
         }
         historyReady = true
     }
@@ -690,7 +694,6 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                     messages.add(ChatMessage("user", text, attachments = pendingAttachments.toList()))
                                     pendingAttachments.clear()
                                     status = null
-                                    toolTimeline = emptyList()
                                     isSending = true
                                     val requestCancellation = AgentCancellation()
                                     activeCancellation = requestCancellation
@@ -710,6 +713,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
                                     }
                                     val recentMessages = messages.takeLast(20).toList()
+                                    val conversationIdForRequest = currentConversationId
                                     val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
                                     val selectedModelForRequest = activeModelId
                                     scope.launch {
@@ -742,7 +746,11 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             cancellation = requestCancellation,
                                             onExecutionEvent = { event ->
                                                 Handler(Looper.getMainLooper()).post {
-                                                    toolTimeline = AgentExecutionTimeline.apply(toolTimeline, event)
+                                                    val updatedTimeline = AgentExecutionTimeline.apply(toolTimeline, event)
+                                                    toolTimeline = updatedTimeline
+                                                    scope.launch(Dispatchers.IO) {
+                                                        executionHistoryStore.save(conversationIdForRequest, updatedTimeline)
+                                                    }
                                                 }
                                             },
                                             onTextDelta = { delta ->
