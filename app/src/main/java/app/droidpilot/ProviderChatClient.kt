@@ -265,7 +265,7 @@ object ProviderChatClient {
                     while (true) {
                         val line = input.readLine() ?: break
                         if (firstLine == null && line.isNotBlank()) firstLine = line
-                        if (firstLine?.startsWith("data:") == true) {
+                        if (firstLine?.let { it.startsWith("data:") || it.startsWith(":") || it.startsWith("event:") } == true) {
                             parser.accept(line)
                             if (line.startsWith("data:") && !line.contains("[DONE]")) {
                                 runCatching {
@@ -278,7 +278,7 @@ object ProviderChatClient {
                         } else raw.append(line).append('\n')
                     }
                 }
-                if (firstLine?.startsWith("data:") == true) HttpResult(true, message = "OK", assistantTurn = parser.result())
+                if (firstLine?.let { it.startsWith("data:") || it.startsWith(":") || it.startsWith("event:") } == true) HttpResult(true, message = "OK", assistantTurn = parser.result())
                 else HttpResult(true, raw.toString(), "OK")
             } else {
                 val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
