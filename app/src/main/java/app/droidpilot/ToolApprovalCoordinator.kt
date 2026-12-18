@@ -123,6 +123,15 @@ class ToolApprovalCoordinator(
         }
     }
 
+    /** Rejects all pending prompts so a stopped agent cannot remain blocked on approval. */
+    fun cancelPending() {
+        val waiting = synchronized(lock) { pending.values.toList() }
+        waiting.forEach {
+            it.choice = ToolApprovalChoice.DENY_ONCE
+            it.latch.countDown()
+        }
+    }
+
     fun resolve(requestId: String, choice: ToolApprovalChoice): Boolean {
         val waiting = synchronized(lock) { pending[requestId] } ?: return false
         waiting.choice = choice
