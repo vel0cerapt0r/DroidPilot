@@ -242,7 +242,7 @@ object ProviderChatClient {
             val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel)
                 else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice, stream = true)
             val endpoint = if (anthropic) "/messages" else "/chat/completions"
-            connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
+            val activeConnection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
                 readTimeout = 90_000
@@ -256,10 +256,11 @@ object ProviderChatClient {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", if (anthropic) "application/json" else "text/event-stream, application/json")
             }
-            if (!cancellation.attach(connection)) return HttpResult(false, message = "Выполнение остановлено пользователем")
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            connection = activeConnection
+            if (!cancellation.attach(activeConnection)) return HttpResult(false, message = "Выполнение остановлено пользователем")
+            activeConnection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = activeConnection.responseCode
+            val stream = if (status in 200..299) activeConnection.inputStream else activeConnection.errorStream
             if (status !in 200..299) {
                 val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 HttpResult(false, body = responseBody, message = providerHttpErrorMessage(status, responseBody, endpoint), status = status)
