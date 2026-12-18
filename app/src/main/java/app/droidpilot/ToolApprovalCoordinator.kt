@@ -25,6 +25,7 @@ enum class ToolApprovalChoice {
 interface PermissionRuleStore {
     fun read(): List<PermissionRule>
     fun save(rule: PermissionRule)
+    fun remove(rule: PermissionRule)
 }
 
 /** Persistent allow/deny decisions are scoped to an exact tool and resource pattern. */
@@ -48,7 +49,16 @@ class PermissionApprovalStore(context: Context) : PermissionRuleStore {
     @Synchronized
     override fun save(rule: PermissionRule) {
         val updated = read().filterNot { it.action == rule.action && it.resource == rule.resource } + rule
-        prefs.edit().putString("rules", gson.toJson(updated.map {
+        write(updated)
+    }
+
+    @Synchronized
+    override fun remove(rule: PermissionRule) {
+        write(read().filterNot { it.action == rule.action && it.resource == rule.resource })
+    }
+
+    private fun write(rules: List<PermissionRule>) {
+        prefs.edit().putString("rules", gson.toJson(rules.map {
             StoredRule(it.action, it.resource, it.effect.name)
         })).apply()
     }
