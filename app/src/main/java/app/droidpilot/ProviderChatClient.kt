@@ -159,11 +159,10 @@ object ProviderChatClient {
 
             conversation.add(ChatMessage("assistant", turn.content.orEmpty(), toolCalls = turn.toolCalls))
             turn.toolCalls.forEach { call ->
-                val arguments = runCatching { JsonParser.parseString(call.arguments).asJsonObject }.getOrElse {
-                    JsonObject()
-                }
-                onExecutionEvent(AgentExecutionEvent.ToolStarted(call.id, call.name, arguments.toString().take(2400)))
+                val parsedArguments = runCatching { JsonParser.parseString(call.arguments).asJsonObject }
+                onExecutionEvent(AgentExecutionEvent.ToolStarted(call.id, call.name, call.arguments.take(2400)))
                 val outcome = runCatching {
+                    val arguments = parsedArguments.getOrThrow()
                     val request = JsonObject().apply {
                         addProperty("jsonrpc", "2.0")
                         addProperty("id", call.id)
