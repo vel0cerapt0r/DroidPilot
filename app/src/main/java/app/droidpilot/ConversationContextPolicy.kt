@@ -75,35 +75,35 @@ object ConversationContextPolicy {
         val lines = mutableListOf<String>()
         messages.forEach { message ->
             val line = when (message.role) {
-                "user" -> "Пользователь: \${message.content.compactText(420)}"
+                "user" -> "Пользователь: ${message.content.compactText(420)}"
                 "assistant" -> buildString {
-                    if (message.content.isNotBlank()) append("Ассистент: \${message.content.compactText(520)}")
+                    if (message.content.isNotBlank()) append("Ассистент: ${message.content.compactText(520)}")
                     if (message.toolCalls.isNotEmpty()) {
                         if (isNotEmpty()) append(" ")
                         append("Вызовы инструментов: ")
                         append(message.toolCalls.joinToString("; ") { call ->
-                            "\${call.name} \${call.arguments.compactText(140)}"
+                            "${call.name} ${call.arguments.compactText(140)}"
                         })
                     }
                 }
-                "tool" -> "Результат \${message.name ?: "инструмента"}: \${message.content.compactText(240)}"
-                else -> "\${message.role}: \${message.content.compactText(320)}"
+                "tool" -> "Результат ${message.name ?: "инструмента"}: ${message.content.compactText(240)}"
+                else -> "${message.role}: ${message.content.compactText(320)}"
             }.trim()
 
             if (line.isNotBlank()) lines += line
             message.attachments.forEach { attachment ->
                 val extracted = attachment.extractedText?.takeIf { it.isNotBlank() }?.compactText(220)
                 lines += buildString {
-                    append("Вложение: \${attachment.fileName}")
+                    append("Вложение: ${attachment.fileName}")
                     if (extracted != null) append(" — $extracted")
                 }
             }
         }
 
-        val header = "Сводка предыдущей части диалога (автоматическое извлечение; детали могут быть сокращены):\\n"
+        val header = "Сводка предыдущей части диалога (автоматическое извлечение; детали могут быть сокращены):\n"
         val output = StringBuilder(header)
         for (line in lines) {
-            val addition = "\\n- $line"
+            val addition = "\n- $line"
             if (output.length + addition.length > limit) {
                 val remaining = limit - output.length
                 if (remaining > 16) output.append(addition.take(remaining))
@@ -115,7 +115,7 @@ object ConversationContextPolicy {
     }
 
     private fun String.compactText(maxLength: Int): String =
-        replace(Regex("\\\\s+"), " ").trim().let { value ->
+        replace(Regex("\\s+"), " ").trim().let { value ->
             if (value.length <= maxLength) value else value.take(maxLength - 1) + "…"
         }
 }
