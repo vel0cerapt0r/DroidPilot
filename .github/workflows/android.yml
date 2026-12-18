@@ -121,7 +121,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: adb wait-for-device && sleep 20 && adb shell cmd package list packages >/dev/null && gradle :app:connectedDebugAndroidTest && (adb uninstall app.droidpilot || true) && BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk" && CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" && curl --fail --location --retry 3 https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk --output "$BASELINE" && adb install "$BASELINE" && adb install -r "$CURRENT" && adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
+          script: adb wait-for-device && sleep 20 && adb shell cmd package list packages >/dev/null && BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk" && CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" && curl --fail --location --retry 3 https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk --output "$BASELINE" && adb install "$BASELINE" && adb install -r "$CURRENT" && adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName=' && gradle :app:connectedDebugAndroidTest
       - name: Publish versioned release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
