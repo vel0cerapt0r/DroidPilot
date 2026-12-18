@@ -793,10 +793,6 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                     }
                 }
             }
-    
-                    }
-                }
-            }
         }
 
     }
