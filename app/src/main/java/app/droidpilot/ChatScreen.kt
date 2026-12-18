@@ -152,6 +152,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
         }
     }
     var isSending by remember { mutableStateOf(false) }
+    var toolTimeline by remember { mutableStateOf(emptyList<ToolExecutionItem>()) }
     var agentMode by remember { mutableStateOf(AgentMode.BUILD) }
     var pendingToolApproval by remember { mutableStateOf<ToolApprovalRequest?>(null) }
     val approvalStore = remember(context) { PermissionApprovalStore(context) }
@@ -353,6 +354,46 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                                 downloadLauncher.launch(WorkspaceDownloadRequest(file.fileName, file.mimeType, initialUri))
                                             }) { Text("Скачать") }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (toolTimeline.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Ход выполнения", style = MaterialTheme.typography.labelLarge)
+                        toolTimeline.forEach { tool ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        when (tool.status) {
+                                            ToolExecutionStatus.RUNNING -> CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                                            ToolExecutionStatus.SUCCEEDED -> Text("✓", color = MaterialTheme.colorScheme.primary)
+                                            ToolExecutionStatus.FAILED -> Text("!", color = MaterialTheme.colorScheme.error)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(tool.toolName, style = MaterialTheme.typography.titleSmall)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            when (tool.status) {
+                                                ToolExecutionStatus.RUNNING -> "Выполняется"
+                                                ToolExecutionStatus.SUCCEEDED -> "Готово"
+                                                ToolExecutionStatus.FAILED -> "Ошибка"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (tool.status == ToolExecutionStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text("Аргументы: ${tool.argumentsPreview}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                                    tool.result?.let { result ->
+                                        Text("Результат: ${result}", style = MaterialTheme.typography.bodySmall, color = if (tool.status == ToolExecutionStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -636,6 +677,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                 messages.add(ChatMessage("user", text, attachments = pendingAttachments.toList()))
                                 pendingAttachments.clear()
                                 status = null
+                                toolTimeline = emptyList()
                                 isSending = true
                                 val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
                                 val customInstructions = InstructionComposer.compose(InstructionStore(context).list(), activePluginIds = enabledPluginIds)
@@ -679,7 +721,12 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         EmbeddedMcpRuntime(context, pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }, toolApproval = { name, args -> approvalCoordinator.authorize(name, args) }).protocol(),
                                         activeProvider.apiFormat,
                                         AppSettingsStore(context).read().reasoningLevel,
-                                        agentMode
+                                        agentMode,
+                                        onExecutionEvent = { event ->
+                                            Handler(Looper.getMainLooper()).post {
+                                                toolTimeline = AgentExecutionTimeline.apply(toolTimeline, event)
+                                            }
+                                        }
                                     )
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
