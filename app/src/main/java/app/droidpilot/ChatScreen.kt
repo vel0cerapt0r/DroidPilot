@@ -714,6 +714,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                     }
                                     val recentMessages = messages.takeLast(20).toList()
                                     val conversationIdForRequest = currentConversationId
+                                    var requestTimeline = toolTimeline
                                     val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
                                     val selectedModelForRequest = activeModelId
                                     scope.launch {
@@ -746,10 +747,13 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             cancellation = requestCancellation,
                                             onExecutionEvent = { event ->
                                                 Handler(Looper.getMainLooper()).post {
-                                                    val updatedTimeline = AgentExecutionTimeline.apply(toolTimeline, event)
-                                                    toolTimeline = updatedTimeline
+                                                    requestTimeline = AgentExecutionTimeline.apply(requestTimeline, event)
+                                                    if (currentConversationId == conversationIdForRequest) {
+                                                        toolTimeline = requestTimeline
+                                                    }
+                                                    val snapshot = requestTimeline
                                                     scope.launch(Dispatchers.IO) {
-                                                        executionHistoryStore.save(conversationIdForRequest, updatedTimeline)
+                                                        executionHistoryStore.save(conversationIdForRequest, snapshot)
                                                     }
                                                 }
                                             },
