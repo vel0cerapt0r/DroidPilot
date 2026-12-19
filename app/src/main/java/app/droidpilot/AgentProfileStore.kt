@@ -23,6 +23,19 @@ class AgentProfileStore(context: Context) {
         persist(current + profile)
     }
 
+    fun selectedProfileId(conversationId: String): String? {
+        require(conversationId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid conversation ID" }
+        return prefs.getString("selected:$conversationId", null)
+    }
+
+    fun setSelectedProfileId(conversationId: String, profileId: String) {
+        require(conversationId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Invalid conversation ID" }
+        require(profileId.matches(Regex("[a-z0-9][a-z0-9._-]{0,63}"))) { "Invalid profile ID" }
+        check(prefs.edit().putString("selected:$conversationId", profileId).commit()) {
+            "Unable to save selected agent profile"
+        }
+    }
+
     @Synchronized
     fun remove(id: String) {
         require(id !in setOf("build", "plan")) { "Built-in profiles cannot be removed" }
