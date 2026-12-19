@@ -59,6 +59,24 @@ class AgentProfileTest {
     }
 
     @Test
+    fun profileCodecPreservesPerAgentPermissions() {
+        val profile = AgentProfile(
+            id = "reviewer",
+            name = "Reviewer",
+            description = "Read-only review",
+            mode = AgentMode.PLAN,
+            permissionRules = listOf(
+                PermissionRule("file.read", "workspace/**", PermissionEffect.ALLOW),
+                PermissionRule("file.write", "*", PermissionEffect.DENY)
+            )
+        )
+
+        val decoded = AgentProfileCodec.decode(AgentProfileCodec.encode(listOf(profile)))
+
+        assertEquals(profile, decoded.single())
+    }
+
+    @Test
     fun profileCodecMigratesProfilesWithoutPermissionRules() {
         val legacy = """[{"id":"reviewer","name":"Reviewer","description":"Review","mode":"PLAN","systemPrompt":"Read only"}]"""
 
