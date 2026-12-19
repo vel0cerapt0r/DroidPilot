@@ -21,6 +21,16 @@ class ChatCompletionCodecTest {
     }
 
     @Test
+    fun enablesServerSentEventsWhenStreamingIsRequested() {
+        val json = ChatCompletionCodec.requestJson(
+            "model",
+            listOf(ChatMessage("user", "Покажи ответ постепенно")),
+            stream = true
+        )
+        assertTrue(json.contains("\"stream\":true"))
+    }
+
+    @Test
     fun includesReasoningEffortOnlyWhenExplicitlySelected() {
         val messages = listOf(ChatMessage("user", "Сложная задача"))
         val automatic = ChatCompletionCodec.requestJson("model", messages)

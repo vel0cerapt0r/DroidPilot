@@ -17,7 +17,8 @@ data class McpTool(
 class McpProtocol(
     tools: List<McpTool> = emptyList(),
     private val serverName: String = "droidpilot",
-    private val serverVersion: String = "0.1.0"
+    private val serverVersion: String = "0.1.0",
+    private val authorizeTool: ((String, JsonObject) -> String?)? = null
 ) {
     private val registeredTools = tools.associateBy { it.name }
 
@@ -79,6 +80,9 @@ class McpProtocol(
         val tool = registeredTools[name]
             ?: return success(id, toolResult("Unknown tool: $name", true))
         val args = params.getAsJsonObject("arguments") ?: JsonObject()
+        val denied = runCatching { authorizeTool?.invoke(name, args) }
+            .getOrElse { "Не удалось получить подтверждение: ${it.message ?: "ошибка"}" }
+        if (denied != null) return success(id, toolResult(denied, true))
         val result = runCatching { tool.handler(args) }
         return success(id, result.fold(
             onSuccess = { toolResult(it, false) },

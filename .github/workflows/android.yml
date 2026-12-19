@@ -10,9 +10,15 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest validation run for each PR/branch. Older commits are
+# superseded immediately, avoiding a queue of expensive emulator jobs.
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,7 +38,7 @@ jobs:
 
   release:
     name: Build, verify and publish signed APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     permissions:
@@ -108,7 +114,7 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app-release.apk.sha256
           retention-days: 7
-      - name: Verify Android can install and update the signed APK
+      - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: yes
@@ -119,11 +125,23 @@ jobs:
           profile: pixel_2
           force-avd-creation: true
           disable-animations: true
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            gradle :app:connectedDebugAndroidTest
-            BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk"; CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"; curl --fail --location --retry 3 https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk --output "$BASELINE" && adb install "$BASELINE" && adb install -r "$CURRENT" && adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
+          script: adb wait-for-device && sleep 20 && adb shell cmd package list packages >/dev/null && gradle :app:connectedDebugAndroidTest
+      - name: Verify signed APK installation and update
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: adb wait-for-device && sleep 20 && adb shell cmd package list packages >/dev/null && BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk" && CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" && curl --fail --location --retry 3 https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk --output "$BASELINE" && adb install "$BASELINE" && adb install -r "$CURRENT" && adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
       - name: Publish versioned release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2

@@ -17,6 +17,8 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
     val store = remember(context) { PhoneControlSettingsStore(context) }
     var settings by remember { mutableStateOf(store.read()) }
     var accessibilityConnected by remember { mutableStateOf(PhoneAccessibilityService.isConnected()) }
+    val permissionStore = remember(context) { PermissionApprovalStore(context) }
+    var permissionRules by remember { mutableStateOf(permissionStore.read()) }
 
     fun update(next: PhoneControlSettings) {
         settings = next
@@ -52,6 +54,40 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
             }
         }
         HorizontalDivider()
+        Text("Сохранённые разрешения", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Здесь можно отозвать ранее сохранённое разрешение или запрет для конкретного инструмента и ресурса.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (permissionRules.isEmpty()) {
+            Text("Сохранённых правил пока нет.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            permissionRules.forEach { rule ->
+                Card {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(rule.action, style = MaterialTheme.typography.titleSmall)
+                            Text(rule.resource, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (rule.effect == PermissionEffect.ALLOW) "Всегда разрешать" else "Всегда запрещать",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (rule.effect == PermissionEffect.ALLOW) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                        }
+                        TextButton(onClick = {
+                            permissionStore.remove(rule)
+                            permissionRules = permissionStore.read()
+                        }) { Text("Отозвать") }
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
         Text("Встроенный MCP", style = MaterialTheme.typography.titleLarge)
         SettingSwitch(
             "Включить MCP-инструменты",
@@ -80,11 +116,11 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
             settings.allowGlobalActions
         ) { update(settings.copy(allowGlobalActions = it)) }
         HorizontalDivider()
-        SettingSwitch(
-            "Требовать подтверждение действий",
-            "Рекомендуется оставить включённым. Пока диалог подтверждения в чате не подключён, MCP блокирует изменяющие действия при этой настройке.",
-            settings.requireConfirmation
-        ) { update(settings.copy(requireConfirmation = it)) }
+        Text(
+            "Все вызовы MCP-инструментов, включая управление телефоном, теперь проходят через единое окно подтверждения до запуска. Разрешение можно сохранить для выбранного инструмента и ресурса.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text(
             "MCP работает внутри процесса приложения: отдельный сетевой MCP-сервер, туннель или внешний клиент не требуются. Сейчас доступны JSON-RPC initialize, ping, tools/list и tools/call, а также инструменты статуса, чтения текста с экрана, открытия настроек Android, касания, свайпа, ввода текста и команды «Назад».",
             style = MaterialTheme.typography.bodySmall,

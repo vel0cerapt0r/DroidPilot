@@ -65,4 +65,47 @@ class McpProtocolTest {
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
         assertTrue(JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
     }
+
+    @Test
+    fun approvalGateRunsBeforeToolHandlerAndCanBlockExecution() {
+        var executed = false
+        var requestedTool = ""
+        val protocol = McpProtocol(
+            tools = listOf(McpTool("file.create", "Create file", JsonObject(), {
+                executed = true
+                "created"
+            })),
+            authorizeTool = { name, _ ->
+                requestedTool = name
+                "User denied this action"
+            }
+        )
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"file.create","arguments":{}}}""")
+        val result = JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result")
+        assertEquals("file.create", requestedTool)
+        assertFalse(executed)
+        assertTrue(result.get("isError").asBoolean)
+        assertEquals("User denied this action", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
+    }
+
+    @Test
+    fun approvedToolRunsOnlyAfterApprovalCallback() {
+        var executed = false
+        var approvedArguments = ""
+        val protocol = McpProtocol(
+            tools = listOf(McpTool("python.execute", "Run code", JsonObject(), { args ->
+                executed = true
+                "executed"
+            })),
+            authorizeTool = { name, args ->
+                approvedArguments = "$name:${args.toString()}"
+                null
+            }
+        )
+        val response = protocol.handle("""{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"python.execute","arguments":{"code":"print(1)"}}}""")
+        val result = JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result")
+        assertTrue(executed)
+        assertEquals("python.execute:{\"code\":\"print(1)\"}", approvedArguments)
+        assertEquals("executed", result.getAsJsonArray("content")[0].asJsonObject.get("text").asString)
+    }
 }
