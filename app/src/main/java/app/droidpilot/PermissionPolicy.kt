@@ -29,12 +29,13 @@ object PermissionPolicy {
         rules: List<PermissionRule>,
         savedApprovals: List<PermissionRule> = emptyList()
     ): PermissionEffect {
-        val configured = rules.lastOrNull { it.matches(action, resource) }?.effect
-        if (configured == PermissionEffect.DENY) return PermissionEffect.DENY
-        if (configured == PermissionEffect.ALLOW) return PermissionEffect.ALLOW
-        val saved = savedApprovals.lastOrNull { it.matches(action, resource) }?.effect
-        return saved ?: configured ?: PermissionEffect.ASK
+        val configured = matchingEffect(action, resource, rules)
+        if (configured != null) return configured
+        return matchingEffect(action, resource, savedApprovals) ?: PermissionEffect.ASK
     }
+
+    fun matchingEffect(action: String, resource: String, rules: List<PermissionRule>): PermissionEffect? =
+        rules.lastOrNull { it.matches(action, resource) }?.effect
 
     private fun PermissionRule.matches(actionValue: String, resourceValue: String): Boolean =
         wildcardMatches(action, actionValue) && wildcardMatches(resource, resourceValue)
