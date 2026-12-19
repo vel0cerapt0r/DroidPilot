@@ -60,6 +60,33 @@ class McpProtocolTest {
     }
 
     @Test
+    fun restrictedProtocolHidesAndRejectsToolsOutsideAllowlist() {
+        var forbiddenExecuted = false
+        val protocol = McpProtocol(
+            tools = listOf(
+                McpTool("web.search", "Search", JsonObject(), { "found" }),
+                McpTool("file.create", "Create", JsonObject(), {
+                    forbiddenExecuted = true
+                    "created"
+                })
+            ),
+            allowedToolNames = setOf("web.search")
+        )
+
+        assertTrue(protocol.hasTool("web.search"))
+        assertFalse(protocol.hasTool("file.create"))
+        val listed = JsonParser.parseString(
+            protocol.handle("""{"jsonrpc":"2.0","id":20,"method":"tools/list"}""")!!
+        ).asJsonObject.getAsJsonObject("result").getAsJsonArray("tools")
+        assertEquals(1, listed.size())
+        val response = protocol.handle(
+            """{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"file.create","arguments":{}}}"""
+        )
+        assertTrue(JsonParser.parseString(response!!).asJsonObject.getAsJsonObject("result").get("isError").asBoolean)
+        assertFalse(forbiddenExecuted)
+    }
+
+    @Test
     fun unknownToolReturnsToolError() {
         val protocol = McpProtocol()
         val response = protocol.handle("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"missing","arguments":{}}}""")
