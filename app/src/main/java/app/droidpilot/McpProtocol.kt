@@ -27,6 +27,14 @@ class McpProtocol(
 
     fun hasTool(name: String): Boolean = registeredTools.containsKey(name)
 
+    fun restrictedTo(allowedNames: Set<String>): McpProtocol = McpProtocol(
+        tools = registeredTools.values.toList(),
+        serverName = serverName,
+        serverVersion = serverVersion,
+        authorizeTool = authorizeTool,
+        allowedToolNames = allowedNames
+    )
+
     fun openAiToolDefinitions(): List<JsonObject> = registeredTools.values.map { tool ->
         JsonObject().apply {
             addProperty("type", "function")
