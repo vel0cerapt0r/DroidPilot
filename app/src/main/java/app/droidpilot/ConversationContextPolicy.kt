@@ -31,8 +31,10 @@ object ConversationContextPolicy {
 
         if (start == 0) return messages
         val recent = messages.drop(start)
-        val summaryLimit = (maxContextChars - estimatedSize(recent) - 256)
-            .coerceIn(512, MAX_SUMMARY_CHARS)
+        // Reserve the summary message's own overhead; never force a 512-char
+        // minimum that can exceed a caller's remaining context budget.
+        val summaryLimit = (maxContextChars - estimatedSize(recent) - 128)
+            .coerceIn(0, MAX_SUMMARY_CHARS)
         val summary = summarize(messages.take(start), summaryLimit)
         return if (summary.isBlank()) recent
         else listOf(ChatMessage("user", summary)) + recent
@@ -101,6 +103,7 @@ object ConversationContextPolicy {
         }
 
         val header = "Сводка предыдущей части диалога (автоматическое извлечение; детали могут быть сокращены):\n"
+        if (limit < header.length) return ""
         val output = StringBuilder(header)
         for (line in lines) {
             val addition = "\n- $line"
