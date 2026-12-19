@@ -15,7 +15,7 @@ object AgentProfilePermissionPolicy {
             if (rule.action.isBlank() || rule.resource.isBlank() ||
                 rule.action.length > MAX_FIELD_LENGTH || rule.resource.length > MAX_FIELD_LENGTH ||
                 rule.action.contains('|') || rule.resource.contains('|') ||
-                rule.action.any(Char::isISOControl) || rule.resource.any(Char::isISOControl)
+                rule.action.any { Character.isISOControl(it) } || rule.resource.any { Character.isISOControl(it) }
             ) add("rule_too_long")
         }
     }
