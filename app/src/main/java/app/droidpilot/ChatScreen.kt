@@ -249,12 +249,18 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     }
 
     LaunchedEffect(Unit) {
-        val loaded = withContext(Dispatchers.IO) { historyStore.list() }
+        val loaded = withContext(Dispatchers.IO) {
+            historyStore.list().also { conversations ->
+                conversations.forEach { conversation ->
+                    executionHistoryStore.recoverAfterProcessDeath(conversation.id)
+                }
+            }
+        }
         historyItems = loaded
         loaded.firstOrNull()?.let { latest ->
             currentConversationId = latest.id
             messages.addAll(latest.messages)
-            toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.recoverAfterProcessDeath(latest.id) }
+            toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.load(latest.id) }
         }
         historyReady = true
     }
