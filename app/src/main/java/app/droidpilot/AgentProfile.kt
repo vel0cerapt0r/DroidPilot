@@ -86,7 +86,14 @@ object AgentProfileCodec {
         val root = JsonParser.parseString(encoded)
         require(root.isJsonArray) { "Agent profiles must be an array" }
         val profiles = runCatching {
-            root.asJsonArray.map { gson.fromJson(it, AgentProfile::class.java) }
+            root.asJsonArray.map { element ->
+                val profileJson = element.asJsonObject
+                // Gson does not apply Kotlin constructor defaults to absent fields.
+                if (!profileJson.has("permissionRules") || profileJson.get("permissionRules").isJsonNull) {
+                    profileJson.add("permissionRules", com.google.gson.JsonArray())
+                }
+                gson.fromJson(profileJson, AgentProfile::class.java)
+            }
         }.getOrElse { throw IllegalArgumentException("Invalid agent profile data", it) }
         require(profiles.size <= MAX_PROFILES) { "Too many agent profiles" }
         require(profiles.all { it != null && AgentProfileCatalog.validateCustom(it).isEmpty() }) {
