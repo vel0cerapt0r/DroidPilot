@@ -26,9 +26,15 @@ object AgentProfilePermissionPolicy {
         profileRules: List<PermissionRule>,
         savedApprovals: List<PermissionRule> = emptyList()
     ): PermissionEffect {
-        val profileDecision = PermissionPolicy.evaluate(action, resource, profileRules)
-        if (profileDecision != PermissionEffect.ASK) return profileDecision
-        return PermissionPolicy.evaluate(action, resource, emptyList(), savedApprovals)
+        val profileDecision = PermissionPolicy.matchingEffect(action, resource, profileRules)
+        val globalDecision = PermissionPolicy.matchingEffect(action, resource, savedApprovals)
+        // A deny is final regardless of whether it came from the profile or global settings.
+        if (profileDecision == PermissionEffect.DENY || globalDecision == PermissionEffect.DENY) {
+            return PermissionEffect.DENY
+        }
+        // An explicit profile rule, including ASK, overrides saved global approvals.
+        if (profileDecision != null) return profileDecision
+        return globalDecision ?: PermissionEffect.ASK
     }
 
     /** One rule per line: action|resource-pattern|ALLOW, ASK, or DENY. */
