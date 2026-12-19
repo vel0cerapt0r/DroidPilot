@@ -59,6 +59,16 @@ class AgentProfileTest {
     }
 
     @Test
+    fun profileCodecMigratesProfilesWithoutPermissionRules() {
+        val legacy = """[{"id":"reviewer","name":"Reviewer","description":"Review","mode":"PLAN","systemPrompt":"Read only"}]"""
+
+        val decoded = AgentProfileCodec.decode(legacy)
+
+        assertEquals(1, decoded.size)
+        assertTrue(decoded.single().permissionRules.isEmpty())
+    }
+
+    @Test
     fun profileCodecRoundTripsAndRejectsOversizedOrMalformedInput() {
         val profile = AgentProfile("reviewer", "Reviewer", "Review code", AgentMode.PLAN, "Read only", "model-x")
         val encoded = AgentProfileCodec.encode(listOf(profile))
