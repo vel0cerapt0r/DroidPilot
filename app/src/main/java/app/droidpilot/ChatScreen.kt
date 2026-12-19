@@ -793,7 +793,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             selectedModelForRequest.ifBlank { activeProvider.modelId },
                                             key,
                                             requestMessages,
-                                            EmbeddedMcpRuntime(context, pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }, toolApproval = { name, args -> approvalCoordinator.authorize(name, args) }).protocol(),
+                                            EmbeddedMcpRuntime(context, pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }, toolApproval = { name, args -> approvalCoordinator.authorize(name, args, activeAgentProfile.permissionRules) }).protocol(),
                                             activeProvider.apiFormat,
                                             AppSettingsStore(context).read().reasoningLevel,
                                             agentMode,
