@@ -391,6 +391,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                                 ToolExecutionStatus.RUNNING -> "Выполняется"
                                                 ToolExecutionStatus.SUCCEEDED -> "Готово"
                                                 ToolExecutionStatus.FAILED -> "Ошибка"
+                                                ToolExecutionStatus.INTERRUPTED -> "Прервано"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (tool.status == ToolExecutionStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -398,7 +399,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                     }
                                     Text("Аргументы: ${tool.argumentsPreview}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                                     tool.result?.let { result ->
-                                        Text("Результат: ${result}", style = MaterialTheme.typography.bodySmall, color = if (tool.status == ToolExecutionStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                                        Text("Результат: ${result}", style = MaterialTheme.typography.bodySmall, color = if (tool.status == ToolExecutionStatus.FAILED || tool.status == ToolExecutionStatus.INTERRUPTED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
