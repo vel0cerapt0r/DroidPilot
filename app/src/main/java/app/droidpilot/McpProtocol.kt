@@ -18,9 +18,12 @@ class McpProtocol(
     tools: List<McpTool> = emptyList(),
     private val serverName: String = "droidpilot",
     private val serverVersion: String = "0.1.0",
-    private val authorizeTool: ((String, JsonObject) -> String?)? = null
+    private val authorizeTool: ((String, JsonObject) -> String?)? = null,
+    allowedToolNames: Set<String>? = null
 ) {
-    private val registeredTools = tools.associateBy { it.name }
+    private val registeredTools = tools
+        .filter { allowedToolNames == null || it.name in allowedToolNames }
+        .associateBy { it.name }
 
     fun hasTool(name: String): Boolean = registeredTools.containsKey(name)
 
