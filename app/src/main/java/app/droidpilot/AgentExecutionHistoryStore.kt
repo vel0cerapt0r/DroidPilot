@@ -35,6 +35,13 @@ class AgentExecutionHistoryStore(context: Context) {
             .getOrDefault(emptyList())
     }
 
+    fun recoverAfterProcessDeath(conversationId: String): List<ToolExecutionItem> {
+        val loaded = load(conversationId)
+        val recovered = AgentExecutionTimeline.recoverAfterProcessDeath(loaded)
+        if (recovered != loaded) save(conversationId, recovered)
+        return recovered
+    }
+
     @Synchronized
     fun save(conversationId: String, items: List<ToolExecutionItem>) {
         val destination = fileFor(conversationId)
