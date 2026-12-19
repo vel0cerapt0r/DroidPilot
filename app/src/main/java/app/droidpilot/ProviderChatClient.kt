@@ -48,10 +48,11 @@ object ProviderChatClient {
         val pythonRequested = agentMode == AgentMode.BUILD &&
             apiFormat != ProviderApiFormat.ANTHROPIC &&
             PythonExecutionIntent.requiresExecution(messages.lastOrNull { it.role == "user" }?.content.orEmpty()) &&
-            mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
+            executionProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
         val allTools = mcpProtocol?.openAiToolDefinitions().orEmpty()
         val registeredToolNames = allTools.mapNotNull { it.getAsJsonObject("function")?.get("name")?.asString }.toSet()
         val allowedToolNames = AgentToolPolicy.availableTools(agentMode, registeredToolNames)
+        val executionProtocol = mcpProtocol?.restrictedTo(allowedToolNames)
         var tools = when {
             pythonRequested -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString == SandboxMcpTools.TOOL_NAME }
             else -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString in allowedToolNames }
@@ -95,7 +96,7 @@ object ProviderChatClient {
             // Keep the existing narrowly scoped PDF compatibility path.
             val plainTextPdfCall = if (
                 parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null &&
-                mcpProtocol?.hasTool(PdfDocumentMcpTools.TOOL_NAME) == true
+                executionProtocol?.hasTool(PdfDocumentMcpTools.TOOL_NAME) == true
             ) {
                 PlainTextPdfToolCallParser.parse(parsedTurn.content)
             } else null
@@ -154,7 +155,7 @@ object ProviderChatClient {
                     pythonExecutions = pythonExecutions.toList()
                 )
             }
-            if (mcpProtocol == null) {
+            if (executionProtocol == null) {
                 return ChatApiResult(false, message = "Модель запросила инструменты, но MCP не подключён", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
             }
             if (round == MAX_TOOL_ROUNDS) {
@@ -177,7 +178,7 @@ object ProviderChatClient {
                             add("arguments", arguments)
                         })
                     }
-                    val result = mcpProtocol.handle(Gson().toJson(request))
+                    val result = executionProtocol.handle(Gson().toJson(request))
                         ?: error("MCP returned no response")
                     val root = JsonParser.parseString(result).asJsonObject
                     val content = root.getAsJsonObject("result")?.getAsJsonArray("content")
