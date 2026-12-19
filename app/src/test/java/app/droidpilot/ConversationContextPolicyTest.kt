@@ -80,4 +80,30 @@ class ConversationContextPolicyTest {
         assertTrue(recent.any { it.role == "tool" && it.toolCallId == "call-1" })
         assertEquals(messages.takeLast(4), recent)
     }
+
+    @Test
+    fun keepsCompactedContextWithinCharacterBudgetWhenSummaryIsRequired() {
+        val messages = listOf(
+            ChatMessage("user", "Старый вопрос. ".repeat(80)),
+            ChatMessage("assistant", "Старый ответ. ".repeat(80)),
+            ChatMessage("user", "Новый вопрос"),
+            ChatMessage("assistant", "Новый ответ")
+        )
+
+        val compacted = ConversationContextPolicy.compact(
+            messages,
+            maxRecentMessages = 2,
+            maxContextChars = 800
+        )
+        val estimatedSize = compacted.sumOf { message ->
+            message.content.length +
+                message.attachments.sumOf { (it.dataBase64?.length ?: 0) + (it.extractedText?.length ?: 0) } +
+                message.toolCalls.sumOf { it.name.length + it.arguments.length } +
+                128
+        }
+
+        assertTrue("Expected compacted context to fit 800 characters, got $estimatedSize", estimatedSize <= 800)
+        assertEquals(messages.takeLast(2), compacted.drop(1))
+    }
+
 }
