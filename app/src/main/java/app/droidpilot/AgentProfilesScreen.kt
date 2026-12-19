@@ -26,6 +26,7 @@ fun AgentProfilesScreen(modifier: Modifier = Modifier) {
     var description by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
     var modelId by remember { mutableStateOf("") }
+    var permissionRulesText by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(AgentMode.BUILD) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -35,6 +36,7 @@ fun AgentProfilesScreen(modifier: Modifier = Modifier) {
         description = profile?.description.orEmpty()
         prompt = profile?.systemPrompt.orEmpty()
         modelId = profile?.modelId.orEmpty()
+        permissionRulesText = profile?.permissionRules?.let(AgentProfilePermissionPolicy::encode).orEmpty()
         mode = profile?.mode ?: AgentMode.BUILD
         showEditor = true
     }
@@ -126,20 +128,33 @@ fun AgentProfilesScreen(modifier: Modifier = Modifier) {
                         singleLine = true,
                         supportingText = { Text("Оставьте пустым, чтобы использовать выбранную в чате модель.") }
                     )
+                    OutlinedTextField(
+                        permissionRulesText,
+                        { permissionRulesText = it },
+                        label = { Text("Разрешения инструментов (необязательно)") },
+                        minLines = 4,
+                        supportingText = {
+                            Text("По одному правилу в строке: tool.name|resource|ALLOW, ASK или DENY. Пример: file.write|*|DENY. Без совпадения действует обычное подтверждение.")
+                        }
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val parsedRules = runCatching { AgentProfilePermissionPolicy.decode(permissionRulesText) }
                     val profile = AgentProfile(
                         id = editing?.id ?: "custom-${UUID.randomUUID().toString().take(12)}",
                         name = name.trim(),
                         description = description.trim(),
                         mode = mode,
                         systemPrompt = prompt.trim(),
-                        modelId = modelId.trim().takeIf { it.isNotEmpty() }
+                        modelId = modelId.trim().takeIf { it.isNotEmpty() },
+                        permissionRules = parsedRules.getOrDefault(emptyList())
                     )
                     val errors = AgentProfileCatalog.validateCustom(profile)
-                    if (errors.isNotEmpty()) {
+                    if (parsedRules.isFailure) {
+                        status = parsedRules.exceptionOrNull()?.message ?: "Неверный формат правил разрешений."
+                    } else if (errors.isNotEmpty()) {
                         status = when {
                             "name_required" in errors -> "Укажите название профиля."
                             "prompt_too_long" in errors -> "Инструкция слишком длинная."
