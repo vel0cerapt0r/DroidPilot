@@ -81,10 +81,14 @@ class ToolApprovalCoordinator(
     private val lock = Any()
     private val pending = mutableMapOf<String, Pending>()
 
-    fun authorize(toolName: String, arguments: JsonObject): String? {
+    fun authorize(
+        toolName: String,
+        arguments: JsonObject,
+        profileRules: List<PermissionRule> = emptyList()
+    ): String? {
         val resource = resourceFor(toolName, arguments)
         val saved = store.read()
-        when (PermissionPolicy.evaluate(toolName, resource, emptyList(), saved)) {
+        when (AgentProfilePermissionPolicy.evaluate(toolName, resource, profileRules, saved)) {
             PermissionEffect.ALLOW -> return null
             PermissionEffect.DENY -> return "Действие заблокировано сохранённым правилом разрешений."
             PermissionEffect.ASK -> Unit
