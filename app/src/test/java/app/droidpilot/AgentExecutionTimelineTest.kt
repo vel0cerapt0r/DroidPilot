@@ -31,4 +31,20 @@ class AgentExecutionTimelineTest {
         assertEquals(ToolExecutionStatus.FAILED, failed.single().status)
         assertEquals("network error", failed.single().result)
     }
+
+    @Test
+    fun processRecoveryMarksOnlyRunningToolsAsInterrupted() {
+        val items = listOf(
+            ToolExecutionItem("call-1", "python.execute", "{code}", ToolExecutionStatus.RUNNING),
+            ToolExecutionItem("call-2", "web.search", "{query}", ToolExecutionStatus.SUCCEEDED, "found"),
+            ToolExecutionItem("call-3", "file.create", "{path}", ToolExecutionStatus.FAILED, "denied")
+        )
+
+        val recovered = AgentExecutionTimeline.recoverAfterProcessDeath(items)
+
+        assertEquals(ToolExecutionStatus.INTERRUPTED, recovered[0].status)
+        assertEquals("Выполнение прервано при закрытии приложения", recovered[0].result)
+        assertEquals(items[1], recovered[1])
+        assertEquals(items[2], recovered[2])
+    }
 }
