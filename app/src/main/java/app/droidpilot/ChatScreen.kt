@@ -254,7 +254,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
         loaded.firstOrNull()?.let { latest ->
             currentConversationId = latest.id
             messages.addAll(latest.messages)
-            toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.load(latest.id) }
+            toolTimeline = withContext(Dispatchers.IO) { executionHistoryStore.recoverAfterProcessDeath(latest.id) }
         }
         historyReady = true
     }
