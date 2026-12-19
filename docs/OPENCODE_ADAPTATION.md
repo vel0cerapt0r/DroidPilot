@@ -15,7 +15,7 @@ This document maps OpenCode concepts to the native Android implementation. It is
 
 | OpenCode | DroidPilot today | Target adaptation |
 |---|---|---|
-| Primary agents: Build / Plan | Build and Plan mode switch added in chat | Named profiles with per-agent model, prompt and permissions |
+| Primary agents: Build / Plan | Build/Plan plus user-managed named profiles with prompt and optional model override | Per-profile ordered permissions and persistent session selection |
 | Tool registry and execution loop | Embedded MCP registry and bounded tool-call loop | Typed tool lifecycle, progress events, cancellation and structured outputs |
 | Permissions: allow / ask / deny | Phone-specific settings; Plan mode hard-denies side effects | Central policy rules by tool/resource, approval UI, session-scoped and persistent grants |
 | Sessions and messages | JSON-backed ChatHistoryStore and conversation selector | Durable message/tool event timeline, resume after process death, fork and rename |
@@ -47,7 +47,7 @@ The allowlist is intentionally conservative. Add a tool to Plan only after its h
 
 ## Recommended implementation sequence
 
-1. **Agent and tool policy foundation** — Build/Plan profiles and execution-time allowlist (implemented).
+1. **Agent and tool policy foundation** — Build/Plan modes, execution-time allowlist, validated custom primary-agent profiles, persistent profile storage, profile management UI, and chat selection (implemented).
 2. **Central permission service** — ordered allow/ask/deny rules, pending approval records, one-time and session grants, and a visible approval/rejection UI. A denial must never be silently retried as an allowed operation.
 3. **Streaming agent loop** — OpenAI-compatible and Anthropic Messages API SSE text and partial tool-call assembly, visible tool status/results, and cooperative cancellation are implemented. Stop disconnects the active provider HTTP request and releases pending approval waits. An already-running synchronous tool handler is allowed to finish before the loop stops. Next: persisted/reconnect-safe events.
 4. **Session timeline** — chat messages and the tool execution timeline are persisted per conversation and restored when that conversation is reopened. Persist active execution state and safely resume unfinished sessions after Android process recreation.
