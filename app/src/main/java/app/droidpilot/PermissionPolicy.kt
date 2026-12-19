@@ -19,9 +19,10 @@ object PermissionPolicy {
      * Evaluates a single action/resource pair.
      *
      * Configured rules are ordered; the last matching rule wins. A configured
-     * deny is final and cannot be bypassed by a saved approval. Saved approvals
-     * can satisfy an ask decision, but never grant access to an unmatched tool.
-     * With no matching rule or approval, the safe default is ASK.
+     * deny is final and cannot be bypassed by a saved approval. Any explicit
+     * configured rule, including ASK, takes precedence over saved approvals.
+     * Saved approvals apply only when no configured rule matches. The safe
+     * default is ASK.
      */
     fun evaluate(
         action: String,
