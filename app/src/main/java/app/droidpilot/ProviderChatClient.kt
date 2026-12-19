@@ -45,17 +45,17 @@ object ProviderChatClient {
         val visibleToolResults = mutableListOf<String>()
         val pythonExecutions = mutableListOf<PythonExecutionPreview>()
         var activeReasoningLevel = reasoningLevel
-        val pythonRequested = agentMode == AgentMode.BUILD &&
-            apiFormat != ProviderApiFormat.ANTHROPIC &&
-            PythonExecutionIntent.requiresExecution(messages.lastOrNull { it.role == "user" }?.content.orEmpty()) &&
-            executionProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
         val allTools = mcpProtocol?.openAiToolDefinitions().orEmpty()
         val registeredToolNames = allTools.mapNotNull { it.getAsJsonObject("function")?.get("name")?.asString }.toSet()
         val allowedToolNames = AgentToolPolicy.availableTools(agentMode, registeredToolNames)
-        val executionProtocol = mcpProtocol?.restrictedTo(allowedToolNames)
-        var tools = when {
-            pythonRequested -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString == SandboxMcpTools.TOOL_NAME }
-            else -> allTools.filter { it.getAsJsonObject("function")?.get("name")?.asString in allowedToolNames }
+        val pythonRequested = agentMode == AgentMode.BUILD &&
+            apiFormat != ProviderApiFormat.ANTHROPIC &&
+            PythonExecutionIntent.requiresExecution(messages.lastOrNull { it.role == "user" }?.content.orEmpty()) &&
+            mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
+        val executionToolNames = if (pythonRequested) setOf(SandboxMcpTools.TOOL_NAME) else allowedToolNames
+        val executionProtocol = mcpProtocol?.restrictedTo(executionToolNames)
+        var tools = allTools.filter {
+            it.getAsJsonObject("function")?.get("name")?.asString in executionToolNames
         }
         var retriedWithoutTools = false
         var retriedWithAutomaticChoice = false
@@ -89,7 +89,7 @@ object ProviderChatClient {
             // Some models print a tool-call envelope instead of returning structured tool_calls.
             // Normalize only the exact Python markup we support, and only if that tool is registered.
             val plainTextPythonCall = if (
-                parsedTurn.toolCalls.isEmpty() && mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
+                parsedTurn.toolCalls.isEmpty() && executionProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
             ) {
                 PlainTextPythonToolCallParser.parse(parsedTurn.content)
             } else null
