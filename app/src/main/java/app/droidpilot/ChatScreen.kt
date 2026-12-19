@@ -155,7 +155,13 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     var isSending by remember { mutableStateOf(false) }
     var activeCancellation by remember { mutableStateOf<AgentCancellation?>(null) }
     var toolTimeline by remember { mutableStateOf(emptyList<ToolExecutionItem>()) }
+    val agentProfileStore = remember(context) { AgentProfileStore(context) }
+    var agentProfiles by remember { mutableStateOf(AgentProfileCatalog.merge(agentProfileStore.list())) }
+    var activeAgentProfileId by remember { mutableStateOf("build") }
+    var agentProfileMenuExpanded by remember { mutableStateOf(false) }
     var agentMode by remember { mutableStateOf(AgentMode.BUILD) }
+    val activeAgentProfile = agentProfiles.firstOrNull { it.id == activeAgentProfileId }
+        ?: AgentProfileCatalog.builtIns().first()
     var pendingToolApproval by remember { mutableStateOf<ToolApprovalRequest?>(null) }
     val approvalStore = remember(context) { PermissionApprovalStore(context) }
     val approvalCoordinator = remember(context) {
@@ -641,11 +647,35 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                         }
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = { agentMode = if (agentMode == AgentMode.BUILD) AgentMode.PLAN else AgentMode.BUILD },
-                            contentPadding = PaddingValues(horizontal = 5.dp)
-                        ) {
-                            Text(if (agentMode == AgentMode.BUILD) "Режим: Выполнение" else "Режим: Планирование", maxLines = 1)
+                        Box {
+                            TextButton(
+                                onClick = { agentProfileMenuExpanded = true },
+                                contentPadding = PaddingValues(horizontal = 5.dp)
+                            ) { Text("Агент: ${activeAgentProfile.name}", maxLines = 1) }
+                            DropdownMenu(
+                                expanded = agentProfileMenuExpanded,
+                                onDismissRequest = { agentProfileMenuExpanded = false }
+                            ) {
+                                agentProfiles.forEach { profile ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(profile.name)
+                                                Text(
+                                                    if (profile.mode == AgentMode.PLAN) "Планирование" else "Выполнение",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            activeAgentProfileId = profile.id
+                                            agentMode = profile.mode
+                                            agentProfileMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
                         }
                         Box {
                             TextButton(onClick = { providerMenuExpanded = true }, contentPadding = PaddingValues(horizontal = 5.dp)) {
@@ -719,12 +749,13 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             }
                                         )
                                         if (customInstructions.isNotBlank()) append("\n\nПользовательские инструкции:\n$customInstructions")
+                        if (activeAgentProfile.systemPrompt.isNotBlank()) append("\n\nИнструкция профиля «${activeAgentProfile.name}»:\n${activeAgentProfile.systemPrompt}")
                                     }
                                     val recentMessages = ConversationContextPolicy.compact(messages.toList())
                                     val conversationIdForRequest = currentConversationId
                                     var requestTimeline = toolTimeline
                                     val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
-                                    val selectedModelForRequest = activeModelId
+                                    val selectedModelForRequest = activeAgentProfile.modelId?.takeIf { it.isNotBlank() } ?: activeModelId
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
                                             runCatching {
