@@ -28,6 +28,26 @@ class AgentProfilePermissionPolicyTest {
     }
 
     @Test
+    fun explicitProfileAskOverridesSavedAllowAndGlobalDenyIsFinal() {
+        assertEquals(
+            PermissionEffect.ASK,
+            AgentProfilePermissionPolicy.evaluate(
+                "file.write", "a.txt",
+                listOf(PermissionRule("file.write", "*", PermissionEffect.ASK)),
+                listOf(PermissionRule("file.write", "*", PermissionEffect.ALLOW))
+            )
+        )
+        assertEquals(
+            PermissionEffect.DENY,
+            AgentProfilePermissionPolicy.evaluate(
+                "file.write", "a.txt",
+                listOf(PermissionRule("file.write", "*", PermissionEffect.ALLOW)),
+                listOf(PermissionRule("file.write", "*", PermissionEffect.DENY))
+            )
+        )
+    }
+
+    @Test
     fun unmatchedProfileRuleFallsBackToSavedApprovalThenAsk() {
         val profileRules = listOf(PermissionRule("file.read", "*", PermissionEffect.DENY))
         val saved = listOf(PermissionRule("web.search", "*", PermissionEffect.ALLOW))
