@@ -382,6 +382,7 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             ToolExecutionStatus.RUNNING -> CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                                             ToolExecutionStatus.SUCCEEDED -> Text("✓", color = MaterialTheme.colorScheme.primary)
                                             ToolExecutionStatus.FAILED -> Text("!", color = MaterialTheme.colorScheme.error)
+                                            ToolExecutionStatus.INTERRUPTED -> Text("Ⅱ", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(tool.toolName, style = MaterialTheme.typography.titleSmall)
