@@ -162,6 +162,16 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
     var agentMode by remember { mutableStateOf(AgentMode.BUILD) }
     val activeAgentProfile = agentProfiles.firstOrNull { it.id == activeAgentProfileId }
         ?: AgentProfileCatalog.builtIns().first()
+
+    LaunchedEffect(currentConversationId, agentProfiles) {
+        val savedId = withContext(Dispatchers.IO) {
+            agentProfileStore.selectedProfileId(currentConversationId)
+        } ?: "build"
+        val profile = agentProfiles.firstOrNull { it.id == savedId }
+            ?: AgentProfileCatalog.builtIns().first()
+        activeAgentProfileId = profile.id
+        agentMode = profile.mode
+    }
     var pendingToolApproval by remember { mutableStateOf<ToolApprovalRequest?>(null) }
     val approvalStore = remember(context) { PermissionApprovalStore(context) }
     val approvalCoordinator = remember(context) {
@@ -671,6 +681,10 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                         onClick = {
                                             activeAgentProfileId = profile.id
                                             agentMode = profile.mode
+                                            val conversationId = currentConversationId
+                                            scope.launch(Dispatchers.IO) {
+                                                agentProfileStore.setSelectedProfileId(conversationId, profile.id)
+                                            }
                                             agentProfileMenuExpanded = false
                                         }
                                     )
