@@ -3,7 +3,8 @@ package app.droidpilot
 enum class ToolExecutionStatus {
     RUNNING,
     SUCCEEDED,
-    FAILED
+    FAILED,
+    INTERRUPTED
 }
 
 data class ToolExecutionItem(
@@ -29,6 +30,16 @@ sealed interface AgentExecutionEvent {
 }
 
 object AgentExecutionTimeline {
+    fun recoverAfterProcessDeath(current: List<ToolExecutionItem>): List<ToolExecutionItem> =
+        current.map { item ->
+            if (item.status == ToolExecutionStatus.RUNNING) {
+                item.copy(
+                    status = ToolExecutionStatus.INTERRUPTED,
+                    result = "Выполнение прервано при закрытии приложения"
+                )
+            } else item
+        }
+
     fun apply(current: List<ToolExecutionItem>, event: AgentExecutionEvent): List<ToolExecutionItem> =
         when (event) {
             is AgentExecutionEvent.ToolStarted -> {
