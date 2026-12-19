@@ -15,7 +15,8 @@ data class AgentProfile(
     val mode: AgentMode,
     val systemPrompt: String = "",
     val modelId: String? = null,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val permissionRules: List<PermissionRule> = emptyList()
 )
 
 object AgentProfileCatalog {
@@ -49,6 +50,7 @@ object AgentProfileCatalog {
         if (profile.name.length > MAX_NAME_LENGTH) add("name_too_long")
         if (profile.description.length > MAX_DESCRIPTION_LENGTH) add("description_too_long")
         if (profile.systemPrompt.length > MAX_PROMPT_LENGTH) add("prompt_too_long")
+        addAll(AgentProfilePermissionPolicy.validate(profile.permissionRules))
         if (profile.modelId != null && (profile.modelId.isBlank() || profile.modelId.length > MAX_MODEL_ID_LENGTH)) {
             add("invalid_model_id")
         }
