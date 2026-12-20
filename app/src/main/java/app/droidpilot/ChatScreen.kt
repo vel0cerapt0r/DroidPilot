@@ -793,7 +793,32 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                                             selectedModelForRequest.ifBlank { activeProvider.modelId },
                                             key,
                                             requestMessages,
-                                            EmbeddedMcpRuntime(context, pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) }, toolApproval = { name, args -> approvalCoordinator.authorize(name, args, activeAgentProfile.permissionRules) }).protocol(),
+                                            EmbeddedMcpRuntime(
+                                                context,
+                                                pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) },
+                                                toolApproval = { name, args -> approvalCoordinator.authorize(name, args, activeAgentProfile.permissionRules) },
+                                                subagentExecutor = { agentId, task ->
+                                                    val childProtocol = EmbeddedMcpRuntime(
+                                                        context,
+                                                        toolApproval = { name, args -> approvalCoordinator.authorize(name, args) }
+                                                    ).protocol().restrictedTo(SubagentPolicy.allowedTools(agentId))
+                                                    val childMessages = SubagentPolicy.buildMessages(agentId, task, recentMessages)
+                                                    val childResult = ProviderChatClient.send(
+                                                        activeProvider.baseUrl,
+                                                        selectedModelForRequest.ifBlank { activeProvider.modelId },
+                                                        key,
+                                                        childMessages,
+                                                        childProtocol,
+                                                        activeProvider.apiFormat,
+                                                        AppSettingsStore(context).read().reasoningLevel,
+                                                        AgentMode.PLAN,
+                                                        cancellation = requestCancellation
+                                                    )
+                                                    check(childResult.success) { childResult.message }
+                                                    childResult.assistantText?.takeIf { it.isNotBlank() }
+                                                        ?: childResult.message
+                                                }
+                                            ).protocol(),
                                             activeProvider.apiFormat,
                                             AppSettingsStore(context).read().reasoningLevel,
                                             agentMode,

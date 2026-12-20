@@ -8,7 +8,8 @@ import com.google.gson.JsonObject
 class EmbeddedMcpRuntime(
     private val context: Context,
     private val pythonExecutor: ((String, String, Int) -> String)? = null,
-    private val toolApproval: ((String, JsonObject) -> String?)? = null
+    private val toolApproval: ((String, JsonObject) -> String?)? = null,
+    private val subagentExecutor: ((String, String) -> String)? = null
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -17,6 +18,7 @@ class EmbeddedMcpRuntime(
         tools.add(GeneratedFileMcpTools.create(context))
         tools.add(PdfDocumentMcpTools.create(context))
         registerLocalMcpTools(tools, pythonExecutor)
+        subagentExecutor?.let { tools.add(SubagentMcpTools.create(it)) }
         // Phone-control settings must not disable independent local tools such as Python.
         if (!settingsStore.read().mcpEnabled) return createEmbeddedMcpProtocol(tools, toolApproval)
         tools.addAll(listOf(
