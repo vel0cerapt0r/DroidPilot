@@ -63,7 +63,6 @@ object SubagentPolicy {
         validateTask(task)
         var remaining = MAX_CONTEXT_CHARS
         val context = parentMessages
-            .asSequence()
             .filter { it.role == "user" || it.role == "assistant" }
             .takeLast(MAX_CONTEXT_MESSAGES)
             .mapNotNull { message ->
