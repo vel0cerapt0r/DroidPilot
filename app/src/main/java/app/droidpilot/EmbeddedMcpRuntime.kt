@@ -7,7 +7,9 @@ import com.google.gson.JsonObject
 
 class EmbeddedMcpRuntime(
     private val context: Context,
-    private val pythonExecutor: ((String, String, Int) -> String)? = null
+    private val pythonExecutor: ((String, String, Int) -> String)? = null,
+    private val toolApproval: ((String, JsonObject) -> String?)? = null,
+    private val subagentExecutor: ((String, String) -> String)? = null
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -16,8 +18,9 @@ class EmbeddedMcpRuntime(
         tools.add(GeneratedFileMcpTools.create(context))
         tools.add(PdfDocumentMcpTools.create(context))
         registerLocalMcpTools(tools, pythonExecutor)
+        subagentExecutor?.let { tools.add(SubagentMcpTools.create(it)) }
         // Phone-control settings must not disable independent local tools such as Python.
-        if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)
+        if (!settingsStore.read().mcpEnabled) return createEmbeddedMcpProtocol(tools, toolApproval)
         tools.addAll(listOf(
         McpTool(
             "phone.status",
@@ -102,18 +105,15 @@ class EmbeddedMcpRuntime(
             "Back action dispatched"
         }
     ))
-        return McpProtocol(tools)
+        return createEmbeddedMcpProtocol(tools, toolApproval)
     }
 
     private fun requireAllowed(action: PhoneAction, requireConfirmation: Boolean = true) {
         val settings = settingsStore.read()
         check(PhoneControlPolicy.isAllowed(settings, action)) { "Action is disabled in Phone Control settings" }
         check(PhoneAccessibilityService.isConnected()) { "Enable DroidPilot Accessibility service first" }
-        if (requireConfirmation) {
-            check(!settings.requireConfirmation) {
-                "This action requires user confirmation. Confirmation UI is not connected yet; disable confirmation only if you accept this risk."
-            }
-        }
+        // User confirmation is enforced centrally by McpProtocol's approval gate
+        // before this handler is entered; do not block an already-approved action here.
     }
 
     private fun JsonObject.requiredFloat(key: String): Float =
@@ -143,3 +143,9 @@ internal fun registerLocalMcpTools(
 ) {
     pythonExecutor?.let { tools.add(SandboxMcpTools.createWithInput(it)) }
 }
+
+
+internal fun createEmbeddedMcpProtocol(
+    tools: List<McpTool>,
+    toolApproval: ((String, JsonObject) -> String?)?
+): McpProtocol = McpProtocol(tools, authorizeTool = toolApproval)

@@ -17,11 +17,23 @@ data class McpTool(
 class McpProtocol(
     tools: List<McpTool> = emptyList(),
     private val serverName: String = "droidpilot",
-    private val serverVersion: String = "0.1.0"
+    private val serverVersion: String = "0.1.0",
+    private val authorizeTool: ((String, JsonObject) -> String?)? = null,
+    allowedToolNames: Set<String>? = null
 ) {
-    private val registeredTools = tools.associateBy { it.name }
+    private val registeredTools = tools
+        .filter { allowedToolNames == null || it.name in allowedToolNames }
+        .associateBy { it.name }
 
     fun hasTool(name: String): Boolean = registeredTools.containsKey(name)
+
+    fun restrictedTo(allowedNames: Set<String>): McpProtocol = McpProtocol(
+        tools = registeredTools.values.toList(),
+        serverName = serverName,
+        serverVersion = serverVersion,
+        authorizeTool = authorizeTool,
+        allowedToolNames = allowedNames
+    )
 
     fun openAiToolDefinitions(): List<JsonObject> = registeredTools.values.map { tool ->
         JsonObject().apply {
@@ -79,6 +91,9 @@ class McpProtocol(
         val tool = registeredTools[name]
             ?: return success(id, toolResult("Unknown tool: $name", true))
         val args = params.getAsJsonObject("arguments") ?: JsonObject()
+        val denied = runCatching { authorizeTool?.invoke(name, args) }
+            .getOrElse { "Не удалось получить подтверждение: ${it.message ?: "ошибка"}" }
+        if (denied != null) return success(id, toolResult(denied, true))
         val result = runCatching { tool.handler(args) }
         return success(id, result.fold(
             onSuccess = { toolResult(it, false) },
