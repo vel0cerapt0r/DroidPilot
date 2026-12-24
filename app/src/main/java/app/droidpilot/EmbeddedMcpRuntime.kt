@@ -7,7 +7,8 @@ import com.google.gson.JsonObject
 
 class EmbeddedMcpRuntime(
     private val context: Context,
-    private val pythonExecutor: ((String, String, Int) -> String)? = null
+    private val pythonExecutor: ((String, String, Int) -> String)? = null,
+    private val confirmPhoneAction: ((String) -> Boolean)? = null
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -32,7 +33,7 @@ class EmbeddedMcpRuntime(
             "Read visible text and labels from the current Android window. Password fields are excluded and output is limited.",
             schema()
         ) { _ ->
-            requireAllowed(PhoneAction.READ_SCREEN, requireConfirmation = false)
+            requireAllowed(PhoneAction.READ_SCREEN)
             PhoneAccessibilityService.instance?.readScreenText()
                 ?: error("No readable active window or Accessibility service is unavailable")
         },
@@ -49,12 +50,12 @@ class EmbeddedMcpRuntime(
             "Tap a screen coordinate. Requires gesture control to be enabled in DroidPilot settings.",
             objectSchema("x" to "number", "y" to "number")
         ) { args ->
-            requireAllowed(PhoneAction.TAP)
             val x = args.get("x")?.asFloat ?: error("x is required")
             val y = args.get("y")?.asFloat ?: error("y is required")
             require(x >= 0 && y >= 0 && x < context.resources.displayMetrics.widthPixels && y < context.resources.displayMetrics.heightPixels) {
                 "Coordinates are outside the screen"
             }
+            requireAllowed(PhoneAction.TAP, "Нажать на экран в точке (${x.toInt()}, ${y.toInt()})?")
             check(PhoneAccessibilityService.instance?.tap(x, y) == true) { "Accessibility service is not enabled or gesture failed" }
             "Tap dispatched at ($x, $y)"
         },
@@ -66,7 +67,6 @@ class EmbeddedMcpRuntime(
                 listOf("fromX", "fromY", "toX", "toY")
             )
         ) { args ->
-            requireAllowed(PhoneAction.SWIPE)
             val fromX = args.requiredFloat("fromX")
             val fromY = args.requiredFloat("fromY")
             val toX = args.requiredFloat("toX")
@@ -77,6 +77,10 @@ class EmbeddedMcpRuntime(
             require(listOf(fromX, toX).all { it in 0f..width.toFloat() } && listOf(fromY, toY).all { it in 0f..height.toFloat() }) {
                 "Swipe coordinates are outside the screen"
             }
+            requireAllowed(
+                PhoneAction.SWIPE,
+                "Свайп из точки (${fromX.toInt()}, ${fromY.toInt()}) в точку (${toX.toInt()}, ${toY.toInt()})?"
+            )
             check(PhoneAccessibilityService.instance?.swipe(fromX, fromY, toX, toY, duration) == true) {
                 "Accessibility service is not enabled or gesture failed"
             }
@@ -87,9 +91,10 @@ class EmbeddedMcpRuntime(
             "Type text into the currently focused field. Requires text input to be enabled.",
             objectSchema("text" to "string")
         ) { args ->
-            requireAllowed(PhoneAction.TYPE_TEXT)
             val text = args.get("text")?.asString ?: error("text is required")
             require(text.length <= 2000) { "Text exceeds 2000 characters" }
+            val preview = if (text.length > 80) text.take(80) + "…" else text
+            requireAllowed(PhoneAction.TYPE_TEXT, "Ввести текст «$preview» в активное поле?")
             check(PhoneAccessibilityService.instance?.typeText(text) == true) {
                 "No focused editable field or Accessibility service is unavailable"
             }
@@ -100,7 +105,7 @@ class EmbeddedMcpRuntime(
             "Perform Android Back action. Requires global actions to be enabled.",
             schema()
         ) { _ ->
-            requireAllowed(PhoneAction.PRESS_BACK)
+            requireAllowed(PhoneAction.PRESS_BACK, "Выполнить системное действие «Назад»?")
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
         }
@@ -108,14 +113,16 @@ class EmbeddedMcpRuntime(
         return McpProtocol(tools)
     }
 
-    private fun requireAllowed(action: PhoneAction, requireConfirmation: Boolean = true) {
+    private fun requireAllowed(action: PhoneAction, confirmMessage: String? = null) {
         val settings = settingsStore.read()
         check(PhoneControlPolicy.isAllowed(settings, action)) { "Action is disabled in Phone Control settings" }
         check(PhoneAccessibilityService.isConnected()) { "Enable DroidPilot Accessibility service first" }
-        if (requireConfirmation) {
-            check(!settings.requireConfirmation) {
-                "This action requires user confirmation. Confirmation UI is not connected yet; disable confirmation only if you accept this risk."
+        if (confirmMessage != null && settings.requireConfirmation) {
+            val approve = confirmPhoneAction
+            check(approve != null) {
+                "This action requires user confirmation, but the confirmation dialog is not available."
             }
+            check(approve.invoke(confirmMessage)) { "Пользователь отклонил действие" }
         }
     }
 

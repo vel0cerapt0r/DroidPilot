@@ -4,9 +4,16 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URI
 import java.net.URL
 import java.util.Base64
 import java.util.UUID
+
+sealed class ImageSource {
+    data class Base64Data(val encoded: String) : ImageSource()
+    data class Url(val url: String) : ImageSource()
+}
 
 object ImageGenerationClient {
     const val MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -18,16 +25,78 @@ object ImageGenerationClient {
         }
     }
 
-    fun decodeImageBytes(responseBody: String): ByteArray {
+    fun parseImageSource(responseBody: String): ImageSource {
         val root = JsonParser.parseString(responseBody).asJsonObject
         val data = root.getAsJsonArray("data")
             ?: throw IllegalArgumentException("Провайдер не вернул изображение")
-        val encoded = data.firstOrNull()?.asJsonObject?.get("b64_json")
-            ?.takeUnless { it.isJsonNull }?.asString
-            ?: throw IllegalArgumentException("Провайдер не вернул b64_json. URL-ответы пока не поддерживаются.")
+        val item = data.firstOrNull()?.asJsonObject
+            ?: throw IllegalArgumentException("Провайдер не вернул изображение")
+        val encoded = item.get("b64_json")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+        if (encoded != null) return ImageSource.Base64Data(encoded)
+        val url = item.get("url")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("Провайдер не вернул ни b64_json, ни url изображения")
+        return ImageSource.Url(url)
+    }
+
+    fun decodeBase64Image(encoded: String): ByteArray {
         val bytes = Base64.getDecoder().decode(encoded)
         require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_BYTES) { "Размер изображения превышает 20 МБ или файл пуст" }
         return bytes
+    }
+
+    /** Decodes an inline base64 response. URL responses are fetched by [downloadImageBytes]. */
+    fun decodeImageBytes(responseBody: String): ByteArray = when (val source = parseImageSource(responseBody)) {
+        is ImageSource.Base64Data -> decodeBase64Image(source.encoded)
+        is ImageSource.Url -> throw IllegalArgumentException("Провайдер вернул URL изображения; прямая загрузка по ссылке недоступна в этом вызове")
+    }
+
+    /** Downloads an image returned as a public HTTPS URL. Blocking call. */
+    fun downloadImageBytes(url: String): ByteArray {
+        var current = url.trim()
+        repeat(4) { redirects ->
+            require(WebSearchClient.isSafePublicUrl(current)) { "Провайдер вернул недопустимый адрес изображения" }
+            val host = URI(current).host ?: error("Некорректный адрес изображения")
+            val addresses = InetAddress.getAllByName(host)
+            require(addresses.isNotEmpty() && addresses.all { WebSearchClient.isPublicAddress(it) }) {
+                "Адрес изображения ведёт в локальную или служебную сеть"
+            }
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("Accept", "image/*")
+                }
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    val location = connection.getHeaderField("Location")?.trim().orEmpty()
+                    require(location.isNotEmpty()) { "Сервер вернул пустое перенаправление" }
+                    current = runCatching { URL(URL(current), location).toString() }.getOrElse { error("Некорректное перенаправление") }
+                    return@repeat
+                }
+                require(status in 200..299) { "Не удалось скачать изображение (HTTP $status)" }
+                val bytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_IMAGE_BYTES) { "Размер изображения превышает 20 МБ" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                require(bytes.isNotEmpty()) { "Сервер вернул пустой файл изображения" }
+                return bytes
+            } finally {
+                connection?.disconnect()
+            }
+        }
+        throw IllegalArgumentException("Слишком много перенаправлений при загрузке изображения")
     }
 
     /** Blocking call. Run from Dispatchers.IO. */
@@ -127,7 +196,10 @@ object ImageGenerationClient {
             } ?: ByteArray(0)
             val text = response.toString(Charsets.UTF_8)
             if (status !in 200..299) throw IllegalStateException(providerHttpErrorMessage(status, text, url.substringAfterLast('/')))
-            decodeImageBytes(text)
+            when (val source = parseImageSource(text)) {
+                is ImageSource.Base64Data -> decodeBase64Image(source.encoded)
+                is ImageSource.Url -> downloadImageBytes(source.url)
+            }
         } finally {
             connection?.disconnect()
         }

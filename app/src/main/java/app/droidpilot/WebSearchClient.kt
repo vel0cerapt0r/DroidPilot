@@ -1,12 +1,18 @@
 package app.droidpilot
 
 import org.jsoup.Jsoup
-import java.net.URI
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 data class WebSearchResult(val title: String, val url: String, val snippet: String)
 
@@ -68,12 +74,16 @@ object WebSearchClient {
         require(addresses.isNotEmpty() && addresses.all { isPublicAddress(it) }) {
             "Адрес сайта разрешается в локальную или служебную сеть; запрос заблокирован."
         }
+        // Pin the connection to the already validated address so a second DNS answer
+        // cannot redirect the request into the local network.
+        val pinned = addresses.firstOrNull { isPublicAddress(it) } ?: error("Адрес сайта недоступен")
         val response = Jsoup.connect(url)
             .userAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .timeout(15_000)
             .maxBodySize(MAX_RESPONSE_BYTES)
             .followRedirects(false)
             .ignoreHttpErrors(true)
+            .sslSocketFactory(PinnedHttpsSocketFactory(host, pinned, 15_000))
             .execute()
         require(response.statusCode() in 200..299) {
             if (response.statusCode() in 300..399) "Сайт перенаправляет запрос. Откройте конечную HTTPS-ссылку из результата поиска."
@@ -115,6 +125,57 @@ object WebSearchClient {
             } else raw
         }.getOrNull() ?: return null
         return candidate.takeIf { isSafePublicUrl(it) }
+    }
+
+    /** Creates TLS sockets only to the pinned public address, keeping SNI and hostname checks for [host]. */
+    private class PinnedHttpsSocketFactory(
+        private val host: String,
+        private val address: InetAddress,
+        private val timeoutMs: Int
+    ) : SSLSocketFactory() {
+        private val delegate = SSLContext.getDefault().socketFactory
+
+        private fun configured(socket: SSLSocket, port: Int): SSLSocket {
+            val params = socket.sslParameters
+            params.endpointIdentificationAlgorithm = "HTTPS"
+            runCatching { params.serverNames = listOf(SNIHostName(host)) }
+            socket.sslParameters = params
+            return socket
+        }
+
+        private fun connectPinned(port: Int): Socket {
+            val raw = Socket()
+            raw.connect(InetSocketAddress(address, port), timeoutMs)
+            raw.soTimeout = timeoutMs
+            return raw
+        }
+
+        override fun createSocket(s: Socket?, h: String?, p: Int, autoClose: Boolean): Socket {
+            val port = if (p > 0) p else 443
+            val raw = if (s != null && s.isConnected && s.inetAddress == address && s.port == port && port != 0) {
+                s
+            } else {
+                runCatching { s?.close() }
+                connectPinned(port)
+            }
+            return configured(delegate.createSocket(raw, host, port, true) as SSLSocket, port)
+        }
+
+        override fun createSocket(host: String?, port: Int): Socket =
+            configured(delegate.createSocket(connectPinned(port), this.host, port, true) as SSLSocket, port)
+
+        override fun createSocket(address: InetAddress?, port: Int): Socket =
+            configured(delegate.createSocket(connectPinned(port), this.host, port, true) as SSLSocket, port)
+
+        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+            configured(delegate.createSocket(connectPinned(port), this.host, port, true) as SSLSocket, port)
+
+        override fun createSocket(host: InetAddress?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+            configured(delegate.createSocket(connectPinned(port), this.host, port, true) as SSLSocket, port)
+
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
     }
 
     internal fun isPublicAddress(address: InetAddress): Boolean {

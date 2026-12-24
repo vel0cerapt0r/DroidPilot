@@ -11,7 +11,8 @@ data class ChatConversation(
     val id: String,
     val title: String,
     val updatedAt: Long,
-    val messages: List<ChatMessage>
+    val messages: List<ChatMessage>,
+    val titleEdited: Boolean = false
 )
 
 object ChatHistoryCodec {
@@ -55,9 +56,25 @@ class ChatHistoryStore(context: Context) {
         val safeId = conversation.id.replace(Regex("[^A-Za-z0-9_-]"), "")
         require(safeId.isNotBlank() && safeId == conversation.id) { "Invalid conversation ID" }
         val destination = File(directory, "$safeId.json")
+        // Keep a title set by the user even when the chat is saved again after new messages.
+        val stored = if (!conversation.titleEdited && destination.exists()) {
+            runCatching { ChatHistoryCodec.decode(destination.readText(Charsets.UTF_8)) }.getOrNull()
+        } else null
+        val toWrite = if (stored?.titleEdited == true && !conversation.titleEdited) {
+            conversation.copy(title = stored.title, titleEdited = true)
+        } else conversation
         val temporary = File(directory, "$safeId.json.tmp")
-        temporary.writeText(ChatHistoryCodec.encode(conversation), Charsets.UTF_8)
+        temporary.writeText(ChatHistoryCodec.encode(toWrite), Charsets.UTF_8)
         check(temporary.renameTo(destination)) { "Unable to save conversation" }
+    }
+
+    fun rename(id: String, newTitle: String) {
+        val safeId = id.replace(Regex("[^A-Za-z0-9_-]"), "")
+        require(safeId.isNotBlank() && safeId == id) { "Invalid conversation ID" }
+        val existing = list().firstOrNull { it.id == id } ?: return
+        val title = newTitle.replace(Regex("\\s+"), " ").trim().take(80)
+            .ifBlank { ChatHistoryStore.titleFor(existing.messages) }
+        save(existing.copy(title = title, titleEdited = true, updatedAt = System.currentTimeMillis()))
     }
 
     fun delete(id: String) {

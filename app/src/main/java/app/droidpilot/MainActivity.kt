@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Section(val title: String) {
     CHAT("Чат"), DEVICE("Управление телефоном"), FILES("Файлы"),
+    LOCAL_MODELS("Локальные модели"),
     PLUGINS("Плагины"), INSTRUCTIONS("Инструкции"), SETTINGS("Модели и API"),
     PHONE_SETTINGS("Настройки управления"), APP_SETTINGS("Настройки приложения")
 }
@@ -37,6 +39,12 @@ private fun DroidPilotApp() {
     var section by remember { mutableStateOf(Section.CHAT) }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
+    var historySearch by remember { mutableStateOf("") }
+    var pendingDeleteConversation by remember { mutableStateOf<ChatConversation?>(null) }
+    var pendingRenameConversation by remember { mutableStateOf<ChatConversation?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deletedConversationId by remember { mutableStateOf<String?>(null) }
+    var deletedRequest by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     var newChatRequest by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -100,26 +108,50 @@ private fun DroidPilotApp() {
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                         )
                         Text("ИСТОРИЯ", Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = historySearch,
+                            onValueChange = { historySearch = it },
+                            placeholder = { Text("Поиск по чатам") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        val visibleHistory = if (historySearch.isBlank()) historyItems else historyItems.filter {
+                            it.title.contains(historySearch.trim(), ignoreCase = true) ||
+                                it.messages.any { message -> message.content.contains(historySearch.trim(), ignoreCase = true) }
+                        }
                         if (historyItems.isEmpty()) {
                             Text("Пока нет сохранённых чатов", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (visibleHistory.isEmpty()) {
+                            Text("Ничего не найдено", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            historyItems.forEach { item ->
-                                NavigationDrawerItem(
-                                    label = {
-                                        Column {
-                                            Text(item.title.ifBlank { "Новый чат" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-                                            Text("${item.messages.size} сообщений", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    },
-                                    selected = selectedConversationId == item.id,
-                                    onClick = {
-                                        section = Section.CHAT
-                                        selectedConversationId = item.id
-                                        drawerScope.launch { drawerState.close() }
-                                    },
-                                    icon = { Icon(Icons.Default.History, contentDescription = null) },
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
+                            visibleHistory.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    NavigationDrawerItem(
+                                        label = {
+                                            Column {
+                                                Text(item.title.ifBlank { "Новый чат" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                                                Text("${item.messages.size} сообщений", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        selected = selectedConversationId == item.id,
+                                        onClick = {
+                                            section = Section.CHAT
+                                            selectedConversationId = item.id
+                                            drawerScope.launch { drawerState.close() }
+                                        },
+                                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { pendingRenameConversation = item; renameText = item.title }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Переименовать чат")
+                                    }
+                                    IconButton(onClick = { pendingDeleteConversation = item }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Удалить чат")
+                                    }
+                                }
                             }
                         }
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -127,6 +159,7 @@ private fun DroidPilotApp() {
                         listOf(
                             Section.DEVICE to Icons.Default.PhoneAndroid,
                             Section.FILES to Icons.Default.Folder,
+                            Section.LOCAL_MODELS to Icons.Default.Memory,
                             Section.PLUGINS to Icons.Default.Extension,
                             Section.INSTRUCTIONS to Icons.Default.Description,
                             Section.SETTINGS to Icons.Default.Tune,
@@ -168,9 +201,17 @@ private fun DroidPilotApp() {
                 containerColor = MaterialTheme.colorScheme.background
             ) { padding ->
                 when (section) {
-                    Section.CHAT -> ChatScreen(Modifier.padding(padding), onOpenMenu = { drawerScope.launch { drawerState.open() } }, newChatRequest = newChatRequest, selectedConversationId = selectedConversationId)
+                    Section.CHAT -> ChatScreen(
+                        Modifier.padding(padding),
+                        onOpenMenu = { drawerScope.launch { drawerState.open() } },
+                        newChatRequest = newChatRequest,
+                        selectedConversationId = selectedConversationId,
+                        deletedConversationId = deletedConversationId,
+                        deletedRequest = deletedRequest
+                    )
                     Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
-                    Section.FILES -> PlaceholderScreen("Файлы", "Здесь появится доступ к файлам телефона с разрешения пользователя.", Modifier.padding(padding))
+                    Section.FILES -> FilesScreen(Modifier.padding(padding))
+                    Section.LOCAL_MODELS -> LocalModelsScreen(Modifier.padding(padding))
                     Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
                     Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                     Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
@@ -178,6 +219,53 @@ private fun DroidPilotApp() {
                     Section.APP_SETTINGS -> AppSettingsScreen(Modifier.padding(padding))
                 }
             }
+        }
+
+        pendingDeleteConversation?.let { item ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteConversation = null },
+                title = { Text("Удалить чат?") },
+                text = { Text("Чат «${item.title.ifBlank { "Новый чат" }}» будет удалён без возможности восстановления.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingDeleteConversation = null
+                        drawerScope.launch {
+                            withContext(Dispatchers.IO) { runCatching { ChatHistoryStore(context).delete(item.id) } }
+                            historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+                            if (selectedConversationId == item.id) selectedConversationId = null
+                            deletedConversationId = item.id
+                            deletedRequest++
+                        }
+                    }) { Text("Удалить") }
+                },
+                dismissButton = { TextButton(onClick = { pendingDeleteConversation = null }) { Text("Отмена") } }
+            )
+        }
+        pendingRenameConversation?.let { item ->
+            AlertDialog(
+                onDismissRequest = { pendingRenameConversation = null },
+                title = { Text("Переименовать чат") },
+                text = {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text("Название") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val newTitle = renameText
+                        pendingRenameConversation = null
+                        drawerScope.launch {
+                            withContext(Dispatchers.IO) { runCatching { ChatHistoryStore(context).rename(item.id, newTitle) } }
+                            historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+                        }
+                    }) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { pendingRenameConversation = null }) { Text("Отмена") } }
+            )
         }
     }
 }

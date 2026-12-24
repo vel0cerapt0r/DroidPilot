@@ -3,8 +3,11 @@ package app.droidpilot
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 data class ChatApiResult(
     val success: Boolean,
@@ -12,7 +15,8 @@ data class ChatApiResult(
     val message: String,
     val generatedFiles: List<GeneratedFileRef> = emptyList(),
     val toolResults: List<String> = emptyList(),
-    val pythonExecutions: List<PythonExecutionPreview> = emptyList()
+    val pythonExecutions: List<PythonExecutionPreview> = emptyList(),
+    val stopped: Boolean = false
 )
 
 data class PythonExecutionPreview(
@@ -22,8 +26,13 @@ data class PythonExecutionPreview(
 
 object ProviderChatClient {
     private const val MAX_TOOL_ROUNDS = 4
+    private const val MAX_ATTEMPTS = 3
 
-    /** Blocking call. Invoke from Dispatchers.IO, never from the main thread. */
+    /**
+     * Blocking call. Invoke from Dispatchers.IO, never from the main thread.
+     * When [onTextDelta] is set, the request asks the provider for a streamed response and
+     * reports every text fragment as it arrives. [streamControl] cancels the request.
+     */
     fun send(
         baseUrl: String,
         modelId: String,
@@ -31,10 +40,14 @@ object ProviderChatClient {
         messages: List<ChatMessage>,
         mcpProtocol: McpProtocol? = null,
         apiFormat: String = ProviderApiFormat.OPENAI,
-        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
+        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+        onTextDelta: ((String) -> Unit)? = null,
+        onTextReset: (() -> Unit)? = null,
+        streamControl: ChatStreamControl? = null
     ): ChatApiResult {
         if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
+        val streaming = onTextDelta != null
 
         val conversation = messages.toMutableList()
         val generatedFiles = mutableListOf<GeneratedFileRef>()
@@ -51,26 +64,42 @@ object ProviderChatClient {
         var retriedWithoutTools = false
         var retriedWithAutomaticChoice = false
         repeat(MAX_TOOL_ROUNDS + 1) { round ->
+            if (round > 0) onTextReset?.invoke()
             val toolChoice = if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto"
-            var response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, toolChoice)
+            fun request(choice: String): HttpResult = post(
+                baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, choice,
+                streaming, onTextDelta, streamControl
+            )
+            var response = request(toolChoice)
             if (!response.success && shouldRetryWithoutReasoning(response.status, response.body, activeReasoningLevel)) {
                 activeReasoningLevel = ReasoningLevel.AUTO
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto")
+                response = request(toolChoice)
             }
             if (!response.success && pythonRequested && !retriedWithAutomaticChoice &&
                 shouldRetryWithAutomaticToolChoice(response.status, response.body)) {
                 retriedWithAutomaticChoice = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
+                response = request("auto")
             }
             if (!response.success && shouldRetryWithoutTools(response.status, tools.isNotEmpty(), retriedWithoutTools)) {
                 // Routers such as am/free may select a model that does not support tool calling.
                 // Retry the same user request once without tool definitions.
                 tools = emptyList()
                 retriedWithoutTools = true
-                response = post(baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, "auto")
+                response = request("auto")
+            }
+            if (response.cancelled) {
+                return ChatApiResult(
+                    true,
+                    assistantText = response.turn?.content?.takeIf { it.isNotBlank() },
+                    message = "Генерация остановлена",
+                    generatedFiles = generatedFiles.toList(),
+                    toolResults = visibleToolResults.toList(),
+                    pythonExecutions = pythonExecutions.toList(),
+                    stopped = true
+                )
             }
             if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
-            val parsedTurn = runCatching {
+            val parsedTurn = response.turn ?: runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
             }
@@ -187,7 +216,10 @@ object ProviderChatClient {
         val success: Boolean,
         val body: String? = null,
         val message: String,
-        val status: Int? = null
+        val status: Int? = null,
+        val turn: ChatAssistantTurn? = null,
+        val cancelled: Boolean = false,
+        val retryable: Boolean = false
     )
 
     private fun post(
@@ -198,18 +230,54 @@ object ProviderChatClient {
         tools: List<JsonObject>,
         apiFormat: String,
         reasoningLevel: ReasoningLevel,
-        toolChoice: String = "auto"
+        toolChoice: String,
+        streaming: Boolean,
+        onTextDelta: ((String) -> Unit)?,
+        streamControl: ChatStreamControl?
     ): HttpResult {
+        var attempt = 0
+        while (true) {
+            if (streamControl?.cancelled == true) return HttpResult(false, message = "Генерация остановлена", cancelled = true)
+            val result = postOnce(
+                baseUrl, modelId, apiKey, messages, tools, apiFormat, reasoningLevel, toolChoice,
+                streaming, onTextDelta, streamControl
+            )
+            if (result.success || result.cancelled || !result.retryable || attempt >= MAX_ATTEMPTS - 1) return result
+            attempt++
+            val deadline = System.currentTimeMillis() + 700L * attempt
+            while (System.currentTimeMillis() < deadline) {
+                if (streamControl?.cancelled == true) return HttpResult(false, message = "Генерация остановлена", cancelled = true)
+                runCatching { Thread.sleep(100) }
+            }
+        }
+    }
+
+    private fun postOnce(
+        baseUrl: String,
+        modelId: String,
+        apiKey: String,
+        messages: List<ChatMessage>,
+        tools: List<JsonObject>,
+        apiFormat: String,
+        reasoningLevel: ReasoningLevel,
+        toolChoice: String,
+        streaming: Boolean,
+        onTextDelta: ((String) -> Unit)?,
+        streamControl: ChatStreamControl?
+    ): HttpResult {
+        val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
+        val openAiParser = ChatCompletionStreamParser()
+        val anthropicParser = AnthropicStreamParser()
         var connection: HttpURLConnection? = null
-        return try {
-            val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
-            val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel)
-                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice)
+        var emitted = false
+        try {
+            val body = if (anthropic) AnthropicMessagesCodec.requestJson(modelId, messages, tools, reasoningLevel = reasoningLevel, stream = streaming)
+                else ChatCompletionCodec.requestJson(modelId, messages, tools, reasoningLevel, toolChoice, stream = streaming)
             val endpoint = if (anthropic) "/messages" else "/chat/completions"
             connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
-                readTimeout = 90_000
+                readTimeout = if (streaming) 120_000 else 90_000
                 doOutput = true
                 if (anthropic) {
                     setRequestProperty("x-api-key", apiKey)
@@ -218,30 +286,91 @@ object ProviderChatClient {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", if (streaming) "text/event-stream" else "application/json")
             }
+            streamControl?.attach(connection)
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                HttpResult(false, body = responseBody, message = providerHttpErrorMessage(status, responseBody, endpoint), status = status)
-            } else {
-                HttpResult(true, responseBody, "OK")
+                val responseBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                return HttpResult(
+                    false,
+                    body = responseBody,
+                    message = providerHttpErrorMessage(status, responseBody, endpoint),
+                    status = status,
+                    retryable = shouldRetryHttpStatus(status)
+                )
             }
-        } catch (_: Exception) {
-            HttpResult(false, message = "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера")
+            if (!streaming) {
+                val responseBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                return HttpResult(true, responseBody, "OK")
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                var event: String? = null
+                val data = StringBuilder()
+                fun flush() {
+                    if (data.isEmpty()) {
+                        event = null
+                        return
+                    }
+                    val payload = data.toString()
+                    data.setLength(0)
+                    val delta = if (anthropic) anthropicParser.feed(event, payload) else openAiParser.feed(payload)
+                    event = null
+                    if (!delta.isNullOrEmpty()) {
+                        emitted = true
+                        onTextDelta?.invoke(delta)
+                    }
+                }
+                while (true) {
+                    if (streamControl?.cancelled == true) {
+                        val turn = if (anthropic) anthropicParser.result() else openAiParser.result()
+                        return HttpResult(false, message = "Генерация остановлена", cancelled = true, turn = turn)
+                    }
+                    val line = reader.readLine() ?: break
+                    when {
+                        line.isEmpty() -> {
+                            flush()
+                            if (!anthropic && openAiParser.isDone) break
+                        }
+                        line.startsWith(":") -> Unit
+                        line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                        line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                    }
+                }
+                flush()
+            }
+            val turn = if (anthropic) anthropicParser.result() else openAiParser.result()
+            return HttpResult(true, message = "OK", turn = turn)
+        } catch (error: Exception) {
+            if (streamControl?.cancelled == true) {
+                val turn = if (anthropic) anthropicParser.result() else openAiParser.result()
+                return HttpResult(false, message = "Генерация остановлена", cancelled = true, turn = turn)
+            }
+            val message = when (error) {
+                is SocketTimeoutException -> "Превышено время ожидания ответа модели. Попробуйте ещё раз."
+                is UnknownHostException -> "Не удалось найти сервер провайдера. Проверьте интернет и адрес."
+                is ConnectException -> "Не удалось подключиться к провайдеру. Проверьте интернет и адрес."
+                is IllegalStateException -> error.message ?: "Ошибка провайдера при потоковом ответе"
+                else -> "Не удалось выполнить запрос к модели. Проверьте соединение и настройки провайдера"
+            }
+            val retryable = !emitted && error !is IllegalStateException
+            val turn = if (streaming && !anthropic) openAiParser.result() else if (streaming) anthropicParser.result() else null
+            return HttpResult(false, message = message, retryable = retryable, turn = turn)
         } finally {
             connection?.disconnect()
         }
     }
 }
 
+internal fun shouldRetryHttpStatus(status: Int): Boolean =
+    status == 408 || status == 429 || status in 500..599
+
 internal fun providerHttpErrorMessage(status: Int, responseBody: String, endpoint: String? = null): String {
     val prefix = when (status) {
         401, 403 -> "Провайдер отклонил API-ключ или доступ (HTTP $status)"
         404 -> "Endpoint ${endpoint ?: "API"} не найден (HTTP 404)"
-        429 -> "Превышен лимит запросов провайдера (HTTP 429)"
+        429 -> "Превышен лимит запросов провайдера (HTTP 429). Повторите позже."
         else -> "Ошибка провайдера HTTP $status"
     }
     val detail = runCatching {

@@ -1,0 +1,19 @@
+# Gradle and build outputs
+.gradle/
+build/
+app/build/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# Python
+__pycache__/
+*.pyc
+
+# Signing keys and secrets
+*.jks
+*.keystore
+*.p12

@@ -65,7 +65,7 @@ object ChatAttachmentReader {
             extension in setOf("docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "zip") ->
                 listOf(ChatAttachment(name, mime, extractedText = extractZipText(bytes, extension)))
             extension == "rtf" ->
-                listOf(ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes.toString(Charsets.UTF_8))))
+                listOf(ChatAttachment(name, "text/rtf", extractedText = extractRtf(bytes)))
             mime.startsWith("text/") || extension in TEXT_EXTENSIONS ->
                 listOf(ChatAttachment(name, mime, extractedText = bytes.toString(Charsets.UTF_8).take(MAX_TEXT_CHARS)))
             else -> error("Формат $name не поддерживается. Поддерживаются JPEG/PNG/WebP/GIF/HEIC/HEIF/BMP, PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, EPUB, ZIP с текстовыми файлами, RTF, TXT, CSV, JSON, XML, HTML, YAML и SQL.")
@@ -331,10 +331,14 @@ object ChatAttachmentReader {
         return output.toByteArray()
     }
 
-    private fun extractRtf(source: String): String {
+    internal fun extractRtfText(bytes: ByteArray): String = extractRtf(bytes)
+
+    private fun extractRtf(bytes: ByteArray): String {
+        val charset = RtfEncoding.charsetFor(bytes)
+        val source = String(bytes, charset)
         val text = source
             .replace(Regex("""\\'([0-9a-fA-F]{2})""")) { match ->
-                match.groupValues[1].toInt(16).toChar().toString()
+                RtfEncoding.decodeHexByte(match.groupValues[1].toInt(16), charset)
             }
             .replace(Regex("""\\par[d]?\b"""), "\n")
             .replace(Regex("""\\tab\b"""), "\t")

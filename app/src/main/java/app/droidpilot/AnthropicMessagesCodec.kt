@@ -15,7 +15,8 @@ object AnthropicMessagesCodec {
         messages: List<ChatMessage>,
         openAiTools: List<JsonObject> = emptyList(),
         maxTokens: Int = 4096,
-        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
+        reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+        stream: Boolean = false
     ): String {
         require(modelId.isNotBlank()) { "Model ID is required" }
         require(messages.isNotEmpty()) { "At least one message is required" }
@@ -85,6 +86,7 @@ object AnthropicMessagesCodec {
 
         val root = JsonObject().apply {
             addProperty("model", modelId)
+            addProperty("stream", stream)
             val thinkingBudget = reasoningLevel.anthropicBudgetTokens
             addProperty("max_tokens", if (thinkingBudget == null) maxTokens.coerceIn(1, 8192) else 8192)
             if (thinkingBudget != null) {

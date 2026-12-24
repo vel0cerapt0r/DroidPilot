@@ -29,6 +29,17 @@ class ProviderChatClientTest {
     }
 
     @Test
+    fun retriesOnlyTransientHttpStatuses() {
+        assertEquals(true, shouldRetryHttpStatus(408))
+        assertEquals(true, shouldRetryHttpStatus(429))
+        assertEquals(true, shouldRetryHttpStatus(500))
+        assertEquals(true, shouldRetryHttpStatus(503))
+        assertEquals(false, shouldRetryHttpStatus(400))
+        assertEquals(false, shouldRetryHttpStatus(401))
+        assertEquals(false, shouldRetryHttpStatus(404))
+    }
+
+    @Test
     fun includesProviderErrorMessageForBadRequest() {
         val message = providerHttpErrorMessage(
             400,

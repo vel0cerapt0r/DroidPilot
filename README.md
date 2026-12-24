@@ -8,6 +8,11 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 - Russian app shell with Chat, Phone, Files, Models, Plugins, Instructions and Python Sandbox sections.
 - Experimental Python code runner packaged with Chaquopy. Code is sent over Binder to a dedicated Android service declared with `android:isolatedProcess=true`; the UI applies source-size, output-size and execution-time limits.
 - OpenAI-compatible and Anthropic Messages chat connections, including model function/tool calling routed through the embedded MCP runtime when supported by the selected model.
+- Chat replies stream token by token (SSE) and can be stopped with the Stop button. Transient network errors and HTTP 408/429/5xx responses are retried up to two times with a short delay.
+- Conversation history is stored locally in app-private storage; the drawer supports search, rename and delete, and every message has a copy button.
+- Phone action confirmation opens an in-chat dialog (Allow / Deny) before each mutating phone action.
+- Local GGUF models: the app searches Hugging Face, checks each file against device RAM, free storage and CPU architecture, shows only compatible files, downloads the chosen one into app storage and runs it on-device through llama.cpp. The model is selected in the chat provider menu.
+- The Files section lists, opens and deletes files in the user-selected workspace folder.
 - File attachments: common image formats, PDF, DOCX/XLSX/PPTX, OpenDocument, EPUB, RTF, text and structured data files, and text-bearing ZIP archives. Scanned PDF pages are rendered for Vision and can be processed by local Russian/English OCR.
 - Local Tesseract OCR for images and the first five pages of scanned PDFs. Language data is downloaded on first use and then used locally.
 - Video attachments are sampled into up to five timestamped keyframes. AAC audio tracks are extracted from supported video containers and can be transcribed through the configured OpenAI-compatible transcription endpoint.
@@ -29,9 +34,10 @@ Native Android AI assistant built with Kotlin and Jetpack Compose.
 
 ## Current limitations
 - HTTPS URL import currently accepts declarative instruction packages only. Redirects are rejected, downloads are size-limited, and packages are not cryptographically signed yet.
-- The Calendar, Contacts, Gmail, Documents and GitHub integrations remain catalog entries; their operational adapters and account setup are the next implementation stage. Phone MCP tools are implemented, but actual control requires the user to enable DroidPilot in Android Accessibility settings and separately enable each capability in DroidPilot. Gmail OAuth/API integration is not implemented yet. Phone action confirmation currently defaults to required and blocks mutating tool calls until the user explicitly disables that guard; an in-chat approval dialog is still pending. Screen capture/MediaProjection is not implemented yet. MCP tool calling requires a provider model which supports OpenAI-compatible function calling. The Python sandbox is an early implementation: isolated-process startup, Chaquopy compatibility, timeout recovery and filesystem behavior still require verification on physical Android devices. Project persistence and general-purpose file-manager operations are not implemented; selected local files can be attached to chat through Android's document picker. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Plugin package import supports declarative JSON instruction packages only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
+- The Calendar, Contacts, Gmail, Documents and GitHub integrations remain catalog entries; their operational adapters and account setup are the next implementation stage. Phone MCP tools are implemented, but actual control requires the user to enable DroidPilot in Android Accessibility settings and separately enable each capability in DroidPilot. Gmail OAuth/API integration is not implemented yet. Phone action confirmation defaults to required and asks for approval in an in-chat dialog before every mutating phone action. Screen capture/MediaProjection is not implemented yet. MCP tool calling requires a provider model which supports OpenAI-compatible function calling. The Python sandbox is an early implementation: isolated-process startup, Chaquopy compatibility, timeout recovery and filesystem behavior still require verification on physical Android devices. The Files section works with the root of the selected workspace folder only; nested folders are not browsed yet. Selected local files can also be attached to chat through Android's document picker. A public third-party catalogue, package signatures and executable plugin runtime are not implemented yet. Arbitrary downloaded code is not executed. Plugin package import supports declarative JSON instruction packages only. Remote API and executable plugin packages are not importable until their runtime and permission model are implemented.
 - Project-scoped instructions are modeled but project management UI is not implemented yet.
-- Chat is non-streaming. Conversation history is stored locally in app-private storage and shown in the drawer; it is not synced across devices.
+- Conversation history is stored locally in app-private storage and is not synced across devices.
+- Local models run on CPU only, without tool calling or web search, and the bundled llama.cpp engine ships arm64-v8a binaries only. Multi-part GGUF models, files above 12 GB and vision projectors are skipped. Compatibility is an estimate based on total RAM, free storage and ABI; the final speed and memory use depend on the device.
 - Audio transcription requires a provider that implements OpenAI-compatible /audio/transcriptions and a separately configured transcription model. Anthropic Messages chat does not provide this transcription route.
 - Video understanding is currently based on up to five still frames, not continuous video playback. Video audio extraction currently supports AAC tracks; other codecs are reported and skipped. Audio files are limited to 12 MiB per transcription request.
 - OCR language files are downloaded from the official Tesseract data repository on first use; if the download is unavailable, the original image is still attached for a Vision-capable model.
@@ -59,6 +65,15 @@ Use the Base64 output as `ANDROID_KEYSTORE_BASE64`, alias `droidpilot` as `ANDRO
 Open the [Releases page](https://github.com/vel0cerapt0r/DroidPilot/releases) to download the latest APK. Every successful signed release pushed to `main` is published as a versioned GitHub Release (`v0.1.BUILD_NUMBER`). Each release includes the installable APK, automatically generated change notes, and GitHub's source archives for the exact tagged revision. Failed tests or failed APK builds never publish a release. Pull request builds run unit tests and compile a debug APK, but do not build signed releases or publish APK artifacts.
 
 The [Actions page](https://github.com/vel0cerapt0r/DroidPilot/actions) remains available for build logs and temporary artifacts. Releases are the recommended download location.
+
+## Building locally
+
+Use the included Gradle wrapper (JDK 17 and Android SDK 35 with NDK/Chaquopy prerequisites are required):
+
+```bash
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
 
 ## Contributing
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. The project is released under the [MIT License](LICENSE).

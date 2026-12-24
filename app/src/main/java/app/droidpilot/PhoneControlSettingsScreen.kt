@@ -82,7 +82,7 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
         HorizontalDivider()
         SettingSwitch(
             "Требовать подтверждение действий",
-            "Рекомендуется оставить включённым. Пока диалог подтверждения в чате не подключён, MCP блокирует изменяющие действия при этой настройке.",
+            "Рекомендуется оставить включённым. Перед каждым изменяющим действием телефона DroidPilot спросит подтверждение в чате.",
             settings.requireConfirmation
         ) { update(settings.copy(requireConfirmation = it)) }
         Text(
