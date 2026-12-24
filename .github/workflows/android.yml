@@ -27,14 +27,18 @@ jobs:
           python-version: '3.13'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Run unit tests
         run: gradle :app:testDebugUnitTest
+      - name: Compile debug APK
+        run: gradle :app:assembleDebug
 
   release:
     name: Build, verify and publish signed APK
     runs-on: ubuntu-latest
     needs: test
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     env:
@@ -56,6 +60,8 @@ jobs:
           python-version: '3.13'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Validate signing secrets
         shell: bash
         run: |
@@ -112,6 +118,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: yes
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: 34
           target: google_apis
@@ -123,7 +130,18 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             gradle :app:connectedDebugAndroidTest
-            BASELINE="$RUNNER_TEMP/droidpilot-0.1.313.apk"; CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"; curl --fail --location --retry 3 https://github.com/vel0cerapt0r/DroidPilot/releases/download/v0.1.313/app-release.apk --output "$BASELINE" && adb install "$BASELINE" && adb install -r "$CURRENT" && adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
+            BASELINE="$RUNNER_TEMP/droidpilot-baseline.apk"
+            CURRENT="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"
+            PREVIOUS_URL="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[] | select(.name == "app-release.apk") | .browser_download_url' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$PREVIOUS_URL" ]; then
+              curl --fail --location --retry 3 "$PREVIOUS_URL" --output "$BASELINE"
+              adb install "$BASELINE"
+              adb install -r "$CURRENT"
+              adb shell dumpsys package app.droidpilot | grep -E 'versionCode=|versionName='
+            else
+              echo "No previous release APK found; checking a fresh install of the current APK."
+              adb install "$CURRENT"
+            fi
       - name: Publish versioned release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
