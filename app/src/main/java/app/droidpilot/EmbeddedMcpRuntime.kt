@@ -61,7 +61,10 @@ class EmbeddedMcpRuntime(
         McpTool(
             "phone.swipe",
             "Swipe between two screen coordinates. Requires gesture control to be enabled.",
-            objectSchema("fromX" to "number", "fromY" to "number", "toX" to "number", "toY" to "number", "durationMs" to "integer")
+            objectSchema(
+                listOf("fromX" to "number", "fromY" to "number", "toX" to "number", "toY" to "number", "durationMs" to "integer"),
+                listOf("fromX", "fromY", "toX", "toY")
+            )
         ) { args ->
             requireAllowed(PhoneAction.SWIPE)
             val fromX = args.requiredFloat("fromX")
@@ -124,7 +127,10 @@ class EmbeddedMcpRuntime(
         add("properties", JsonObject())
     }
 
-    private fun objectSchema(vararg fields: Pair<String, String>) = JsonObject().apply {
+    private fun objectSchema(vararg fields: Pair<String, String>): JsonObject =
+        objectSchema(fields.toList(), fields.map { it.first })
+
+    private fun objectSchema(fields: List<Pair<String, String>>, required: List<String>) = JsonObject().apply {
         addProperty("type", "object")
         add("properties", JsonObject().apply {
             fields.forEach { (name, type) ->
@@ -132,7 +138,7 @@ class EmbeddedMcpRuntime(
             }
         })
         add("required", com.google.gson.JsonArray().apply {
-            fields.forEach { add(it.first) }
+            required.forEach { add(it) }
         })
     }
 }

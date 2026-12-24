@@ -21,7 +21,7 @@ object AudioTranscriptionClient {
         require(apiKey.isNotBlank()) { "Не задан API-ключ провайдера" }
         require(modelId.isNotBlank()) { "Укажите модель транскрибации в настройках провайдера" }
         require(fileBytes.isNotEmpty() && fileBytes.size <= MAX_AUDIO_BYTES) { "Аудиофайл пуст или превышает 12 МБ" }
-        val boundary = "DroidPilot-\${UUID.randomUUID()}"
+        val boundary = "DroidPilot-${UUID.randomUUID()}"
         val body = buildMultipartBody(modelId, fileName, mimeType, fileBytes, boundary)
         var connection: HttpURLConnection? = null
         return try {

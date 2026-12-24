@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.ProviderModelPolicyTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:05" hostname="qtskrzmmcz" time="0.008">
+  <properties/>
+  <testcase name="togglesModelSelectionWithoutDuplicates" classname="app.droidpilot.ProviderModelPolicyTest" time="0.005"/>
+  <testcase name="normalizesFetchedAndManuallyEnteredModelIdsWithoutDuplicates" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="providerConfigKeepsSeveralModelsAndUsesLegacyModelAsDefault" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="parsesOpenAiCompatibleModelList" classname="app.droidpilot.ProviderModelPolicyTest" time="0.002"/>
+  <testcase name="keepsSelectedModelWhenItExistsAndFallsBackWhenItDoesNot" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="imageGenerationIsNotOfferedForAnthropicMessagesApi" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="imageEndpointsAreDerivedFromProviderBaseUrl" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="selectAllAddsOnlyVisibleModelsAndKeepsExistingSelection" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <testcase name="mergesDiscoveredModelsWithExistingManualModels" classname="app.droidpilot.ProviderModelPolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

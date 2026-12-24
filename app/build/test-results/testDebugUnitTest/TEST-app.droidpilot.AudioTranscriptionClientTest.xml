@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.AudioTranscriptionClientTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:03" hostname="qtskrzmmcz" time="0.091">
+  <properties/>
+  <testcase name="sendsMultipartRequestAndParsesTranscriptFromLocalProvider" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.089"/>
+  <testcase name="buildsTranscriptionEndpointFromBaseUrl" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.0"/>
+  <testcase name="buildsOpenAiCompatibleMultipartRequest" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.0"/>
+  <testcase name="stripsHeaderInjectionFromUploadedFilename" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.001"/>
+  <testcase name="replacesInvalidMimeTypeBeforeWritingMultipartHeader" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.0"/>
+  <testcase name="stripsControlCharactersFromModelIdBeforeWritingMultipartField" classname="app.droidpilot.AudioTranscriptionClientTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

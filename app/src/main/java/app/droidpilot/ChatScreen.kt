@@ -201,15 +201,17 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
         if (newChatRequest > 0) {
             val snapshot = messages.toList()
             if (snapshot.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    historyStore.save(
-                        ChatConversation(
-                            currentConversationId,
-                            ChatHistoryStore.titleFor(snapshot),
-                            System.currentTimeMillis(),
-                            snapshot
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        historyStore.save(
+                            ChatConversation(
+                                currentConversationId,
+                                ChatHistoryStore.titleFor(snapshot),
+                                System.currentTimeMillis(),
+                                snapshot
+                            )
                         )
-                    )
+                    }
                 }
             }
             currentConversationId = ChatHistoryStore.newId()
@@ -268,8 +270,10 @@ fun ChatScreen(modifier: Modifier = Modifier, onOpenMenu: () -> Unit = {}, newCh
                 updatedAt = System.currentTimeMillis(),
                 messages = messages.toList()
             )
-            withContext(Dispatchers.IO) { historyStore.save(conversation) }
-            historyItems = withContext(Dispatchers.IO) { historyStore.list() }
+            runCatching { withContext(Dispatchers.IO) { historyStore.save(conversation) } }
+                .onFailure { status = "Не удалось сохранить чат: ${it.message}" }
+            historyItems = runCatching { withContext(Dispatchers.IO) { historyStore.list() } }
+                .getOrDefault(historyItems)
         }
     }
 

@@ -45,5 +45,5 @@ def run(source, timeout_ms, max_output, stdin_text=""):
         timer.cancel()
     text = output.getvalue()
     if output.truncated:
-        text += "\\n[вывод обрезан]"
+        text += "\n[вывод обрезан]"
     return json.dumps({"status": status, "output": text}, ensure_ascii=False)

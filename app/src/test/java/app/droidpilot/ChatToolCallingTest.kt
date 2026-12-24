@@ -54,4 +54,15 @@ class ChatToolCallingTest {
         assertEquals("phone.status", turn.toolCalls[0].name)
         assertTrue(turn.content.isNullOrEmpty())
     }
+
+    @Test
+    fun parsesContentPartsAndObjectArgumentsFromCompatibleProviders() {
+        val response = """{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"Готово "},{"type":"text","text":"к запуску"}],"tool_calls":[{"type":"function","function":{"name":"python.execute","arguments":{"code":"print(1)"}}}]}}]}"""
+        val turn = ChatCompletionCodec.parseAssistantTurn(response)
+        assertEquals("Готово к запуску", turn.content)
+        assertEquals(1, turn.toolCalls.size)
+        assertEquals("call-0", turn.toolCalls[0].id)
+        assertEquals(SandboxMcpTools.TOOL_NAME, turn.toolCalls[0].name)
+        assertEquals("print(1)", JsonParser.parseString(turn.toolCalls[0].arguments).asJsonObject.get("code").asString)
+    }
 }

@@ -44,4 +44,13 @@ class WebSearchClientTest {
         assertTrue(!WebSearchClient.isSafePublicUrl("https://192.168.1.1/"))
         assertTrue(WebSearchClient.isSafePublicUrl("https://example.com/article"))
     }
+
+    @Test
+    fun allowsPublicHostnamesWithHexLookingPrefixesAndBlocksIpv6Loopback() {
+        assertTrue(WebSearchClient.isSafePublicUrl("https://fcdn.example.com/article"))
+        assertTrue(WebSearchClient.isSafePublicUrl("https://fd.example.org/"))
+        assertTrue(!WebSearchClient.isSafePublicUrl("https://[::1]/admin"))
+        assertTrue(!WebSearchClient.isSafePublicUrl("https://[fd00::1]/"))
+        assertTrue(WebSearchClient.isSafePublicUrl("https://10.example.com/"))
+    }
 }

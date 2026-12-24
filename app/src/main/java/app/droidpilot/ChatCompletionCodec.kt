@@ -113,14 +113,34 @@ object ChatCompletionCodec {
             ?.asJsonObject
             ?.getAsJsonObject("message")
             ?: throw IllegalArgumentException("Provider response contains no assistant message")
-        val content = message.get("content")?.takeUnless { it.isJsonNull }?.asString
-        val calls = message.getAsJsonArray("tool_calls")?.mapNotNull { item ->
+        val content = message.get("content")?.takeUnless { it.isJsonNull }?.let { element ->
+            when {
+                element.isJsonPrimitive -> element.asString
+                element.isJsonArray -> element.asJsonArray.mapNotNull { part ->
+                    runCatching {
+                        if (part.isJsonPrimitive) part.asString
+                        else {
+                            val partObject = part.asJsonObject
+                            partObject.get("text")?.takeUnless { it.isJsonNull }?.asString
+                                ?: partObject.get("content")?.takeUnless { it.isJsonNull }?.asString
+                        }
+                    }.getOrNull()
+                }.joinToString("")
+                else -> null
+            }
+        }
+        val calls = message.getAsJsonArray("tool_calls")?.mapIndexedNotNull { index, item ->
             runCatching {
-                val function = item.asJsonObject.getAsJsonObject("function")
+                val callObject = item.asJsonObject
+                val function = callObject.getAsJsonObject("function")
+                val arguments = function.get("arguments")?.takeUnless { it.isJsonNull }?.let { element ->
+                    if (element.isJsonPrimitive) element.asString else element.toString()
+                }.orEmpty()
                 ChatToolCall(
-                    item.asJsonObject.get("id").asString,
-                    function.get("name").asString,
-                    function.get("arguments").asString
+                    id = callObject.get("id")?.takeUnless { it.isJsonNull }?.asString
+                        ?.takeIf { it.isNotBlank() } ?: "call-$index",
+                    name = function.get("name").asString,
+                    arguments = arguments
                 )
             }.getOrNull()
         }.orEmpty()

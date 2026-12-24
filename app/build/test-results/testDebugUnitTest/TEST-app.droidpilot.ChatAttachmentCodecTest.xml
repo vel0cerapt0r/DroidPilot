@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.ChatAttachmentCodecTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:03" hostname="qtskrzmmcz" time="0.006">
+  <properties/>
+  <testcase name="encodesImageAsOpenAiVisionContentPart" classname="app.droidpilot.ChatAttachmentCodecTest" time="0.004"/>
+  <testcase name="estimatesAttachmentPayloadSize" classname="app.droidpilot.ChatAttachmentCodecTest" time="0.0"/>
+  <testcase name="addsExtractedDocumentTextToOpenAiMessage" classname="app.droidpilot.ChatAttachmentCodecTest" time="0.001"/>
+  <testcase name="encodesImageAsAnthropicBase64Block" classname="app.droidpilot.ChatAttachmentCodecTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

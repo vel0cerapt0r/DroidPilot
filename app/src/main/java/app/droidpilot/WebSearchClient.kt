@@ -136,9 +136,21 @@ object WebSearchClient {
         val host = uri.host?.lowercase() ?: return@runCatching false
         if (uri.scheme?.lowercase() != "https" || uri.userInfo != null || uri.port !in listOf(-1, 443)) return@runCatching false
         if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return@runCatching false
-        if (host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return@runCatching false
-        if (host == "0.0.0.0" || host == "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return@runCatching false
-        if (host.matches(Regex("172\\.(1[6-9]|2[0-9]|3[01])\\..*"))) return@runCatching false
+        val bareHost = host.removePrefix("[").removeSuffix("]")
+        if (bareHost.contains(':')) {
+            // IPv6 literal: block unspecified, loopback, unique-local and link-local ranges.
+            if (bareHost == "::" || bareHost == "::1" || bareHost.startsWith("fc") ||
+                bareHost.startsWith("fd") || bareHost.startsWith("fe80:")) return@runCatching false
+        } else {
+            val octets = bareHost.split('.').map { it.toIntOrNull() }
+            if (octets.size == 4 && octets.all { it != null && it in 0..255 }) {
+                val a = octets[0]!!
+                val b = octets[1]!!
+                if (a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b in 64..127) ||
+                    (a == 169 && b == 254) || (a == 172 && b in 16..31) ||
+                    (a == 192 && b == 168) || (a == 198 && b in 18..19)) return@runCatching false
+            }
+        }
         true
     }.getOrDefault(false)
 }

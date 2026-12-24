@@ -18,7 +18,6 @@ import java.util.concurrent.TimeUnit
 
 class SandboxWorkerService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
-    private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private val messenger by lazy {
         Messenger(Handler(Looper.getMainLooper()) { message ->
             if (message.what == MSG_RUN) {
@@ -59,7 +58,6 @@ class SandboxWorkerService : Service() {
 
     override fun onDestroy() {
         executor.shutdownNow()
-        watchdog.shutdownNow()
         super.onDestroy()
     }
 

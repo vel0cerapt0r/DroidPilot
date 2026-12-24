@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.WebSearchClientTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:05" hostname="qtskrzmmcz" time="0.195">
+  <properties/>
+  <testcase name="rejectsPrivateResolvedAddresses" classname="app.droidpilot.WebSearchClientTest" time="0.002"/>
+  <testcase name="rejectsLocalAndNonHttpTargets" classname="app.droidpilot.WebSearchClientTest" time="0.0"/>
+  <testcase name="parsesSearchResultsWithTitleUrlAndSnippet" classname="app.droidpilot.WebSearchClientTest" time="0.184"/>
+  <testcase name="allowsPublicHostnamesWithHexLookingPrefixesAndBlocksIpv6Loopback" classname="app.droidpilot.WebSearchClientTest" time="0.0"/>
+  <testcase name="detectsCurrentInformationRequestsForAutomaticSearch" classname="app.droidpilot.WebSearchClientTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

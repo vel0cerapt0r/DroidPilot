@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.ProviderChatClientTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:05" hostname="qtskrzmmcz" time="0.004">
+  <properties/>
+  <testcase name="retriesRequiredToolChoiceWhenProviderRejectsIt" classname="app.droidpilot.ProviderChatClientTest" time="0.001"/>
+  <testcase name="retriesBadRequestWithoutToolsOnlyOnceWhenToolsWereSent" classname="app.droidpilot.ProviderChatClientTest" time="0.0"/>
+  <testcase name="fallsBackToStatusWhenProviderBodyIsNotJson" classname="app.droidpilot.ProviderChatClientTest" time="0.002"/>
+  <testcase name="includesProviderErrorMessageForBadRequest" classname="app.droidpilot.ProviderChatClientTest" time="0.0"/>
+  <testcase name="retriesBadRequestWithoutUnsupportedReasoningParameter" classname="app.droidpilot.ProviderChatClientTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

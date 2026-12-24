@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.droidpilot.PlainTextPdfToolCallParserTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-24T19:01:04" hostname="qtskrzmmcz" time="0.004">
+  <properties/>
+  <testcase name="acceptsContentArgumentAndWhitespace" classname="app.droidpilot.PlainTextPdfToolCallParserTest" time="0.001"/>
+  <testcase name="rejectsMalformedOrIncompleteArguments" classname="app.droidpilot.PlainTextPdfToolCallParserTest" time="0.001"/>
+  <testcase name="convertsExactPdfInvocationIntoStructuredToolCall" classname="app.droidpilot.PlainTextPdfToolCallParserTest" time="0.0"/>
+  <testcase name="doesNotExecuteProseOrOtherToolNames" classname="app.droidpilot.PlainTextPdfToolCallParserTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
