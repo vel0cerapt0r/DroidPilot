@@ -845,8 +845,10 @@ fun ChatScreen(
                                         )
                                     } else if (result.assistantText != null) {
                                         messages.add(ChatMessage("assistant", result.assistantText))
+                                        status = if (result.stopped) "Генерация остановлена" else null
                                     } else if (!result.success && !placeholder?.content.isNullOrBlank()) {
                                         messages.add(ChatMessage("assistant", placeholder!!.content))
+                                        status = if (result.stopped) "Генерация остановлена" else null
                                     } else status = result.message
                                     isSending = false
                                     streamControl = null
