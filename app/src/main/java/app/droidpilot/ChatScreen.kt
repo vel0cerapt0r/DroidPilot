@@ -53,7 +53,6 @@ import org.json.JSONObject
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_PENDING_ATTACHMENT_BYTES = 24L * 1024L * 1024L
@@ -173,7 +172,7 @@ fun ChatScreen(
     }
     var isSending by remember { mutableStateOf(false) }
     var streamControl by remember { mutableStateOf<ChatStreamControl?>(null) }
-    val generationCounter = remember { AtomicInteger(0) }
+    val sessionState = remember { ChatSessionState() }
     val phoneConfirmation = remember { mutableStateOf<PhoneConfirmationRequest?>(null) }
     val confirmPhoneAction: (String) -> Boolean = remember(context) {
         { message ->
@@ -188,7 +187,7 @@ fun ChatScreen(
     }
     // Cancels the active reply so its late result is not added to another chat.
     fun stopActiveGeneration() {
-        generationCounter.incrementAndGet()
+        sessionState.cancelReply()
         streamControl?.cancel()
         streamControl = null
         isSending = false
@@ -246,10 +245,7 @@ fun ChatScreen(
         if (newChatRequest > 0) {
             stopActiveGeneration()
             // Drop the empty streaming placeholder so the history keeps only real messages.
-            val snapshot = messages.toList().filterNot { message ->
-                message.role == "assistant" && message.content.isBlank() &&
-                    message.generatedFiles.isEmpty() && message.attachments.isEmpty() && message.codePreview == null
-            }
+            val snapshot = sessionState.historySnapshot(messages.toList())
             if (snapshot.isNotEmpty()) {
                 runCatching {
                     withContext(Dispatchers.IO) {
@@ -290,10 +286,29 @@ fun ChatScreen(
         val conversation = withContext(Dispatchers.IO) {
             historyStore.list().firstOrNull { it.id == selectedId }
         } ?: return@LaunchedEffect
+        if (conversation.id != currentConversationId) {
+            // Keep what was already received for the chat we leave, including a partial reply.
+            val snapshot = sessionState.historySnapshot(messages.toList())
+            if (snapshot.isNotEmpty() && sessionState.shouldSaveHistory(historyReady, isSending = false, conversationId = currentConversationId, messages = snapshot)) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        historyStore.save(
+                            ChatConversation(
+                                currentConversationId,
+                                ChatHistoryStore.titleFor(snapshot),
+                                System.currentTimeMillis(),
+                                snapshot
+                            )
+                        )
+                    }
+                }
+            }
+        }
         stopActiveGeneration()
         currentConversationId = conversation.id
         messages.clear()
         messages.addAll(conversation.messages)
+        sessionState.markHistorySaved(conversation.id, conversation.messages)
         pendingAttachments.clear()
         status = null
         input = ""
@@ -305,6 +320,7 @@ fun ChatScreen(
         loaded.firstOrNull()?.let { latest ->
             currentConversationId = latest.id
             messages.addAll(latest.messages)
+            sessionState.markHistorySaved(latest.id, latest.messages)
         }
         historyReady = true
     }
@@ -325,15 +341,17 @@ fun ChatScreen(
     }
 
     LaunchedEffect(currentConversationId, messages.toList(), isSending) {
-        // Do not rewrite the history file for every streamed fragment; save when the reply ends.
-        if (historyReady && messages.isNotEmpty() && !isSending) {
+        // Save once when the reply ends; streaming fragments do not touch the history file.
+        val snapshot = messages.toList()
+        if (sessionState.shouldSaveHistory(historyReady, isSending, currentConversationId, snapshot)) {
             val conversation = ChatConversation(
                 id = currentConversationId,
-                title = ChatHistoryStore.titleFor(messages),
+                title = ChatHistoryStore.titleFor(snapshot),
                 updatedAt = System.currentTimeMillis(),
-                messages = messages.toList()
+                messages = snapshot
             )
             runCatching { withContext(Dispatchers.IO) { historyStore.save(conversation) } }
+                .onSuccess { sessionState.markHistorySaved(currentConversationId, snapshot) }
                 .onFailure { status = "Не удалось сохранить чат: ${it.message}" }
             historyItems = runCatching { withContext(Dispatchers.IO) { historyStore.list() } }
                 .getOrDefault(historyItems)
@@ -747,7 +765,7 @@ fun ChatScreen(
                                 val control = ChatStreamControl()
                                 streamControl = control
                                 val useLocal = localMode
-                                val myGeneration = generationCounter.incrementAndGet()
+                                val myGeneration = sessionState.beginReply()
                                 val placeholderIndex = messages.size
                                 if (!useLocal) messages.add(ChatMessage("assistant", ""))
                                 val enabledPluginIds = PluginStore(context).list().filter { it.enabled }.map { it.id }.toSet()
@@ -792,7 +810,7 @@ fun ChatScreen(
                                                 LocalModelRuntime.complete(model.path, systemPrompt, prompt)
                                             }
                                         }
-                                        if (generationCounter.get() != myGeneration) return@launch
+                                        if (!sessionState.owns(myGeneration)) return@launch
                                         result.onSuccess { answer ->
                                             messages.add(ChatMessage("assistant", answer))
                                             status = null
@@ -835,14 +853,14 @@ fun ChatScreen(
                                                 AppSettingsStore(context).read().reasoningLevel,
                                                 onTextDelta = { delta ->
                                                     mainHandler.post {
-                                                        if (streamActive.get() && generationCounter.get() == myGeneration && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
+                                                        if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
                                                             messages[placeholderIndex] = messages[placeholderIndex].copy(content = messages[placeholderIndex].content + delta)
                                                         }
                                                     }
                                                 },
                                                 onTextReset = {
                                                     mainHandler.post {
-                                                        if (streamActive.get() && generationCounter.get() == myGeneration && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
+                                                        if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
                                                             messages[placeholderIndex] = messages[placeholderIndex].copy(content = "")
                                                         }
                                                     }
@@ -852,7 +870,7 @@ fun ChatScreen(
                                         }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
                                     }
                                     streamActive.set(false)
-                                    if (generationCounter.get() != myGeneration) return@launch
+                                    if (!sessionState.owns(myGeneration)) return@launch
                                     val placeholder = messages.getOrNull(placeholderIndex)?.takeIf { it.role == "assistant" && placeholderIndex < messages.size }
                                     if (placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") messages.removeAt(placeholderIndex)
                                     result.pythonExecutions.forEach { execution ->
