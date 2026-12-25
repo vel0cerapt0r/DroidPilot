@@ -42,6 +42,7 @@ class ChatStreamingTest {
         assertNull(parser.feed("content_block_delta", """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":"}}"""))
         assertNull(parser.feed("content_block_delta", """{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"кот\"}"}}"""))
         assertNull(parser.feed("message_stop", """{"type":"message_stop"}"""))
+        assertTrue(parser.isDone)
         val turn = parser.result()
         assertEquals("Привет", turn.content)
         assertEquals(1, turn.toolCalls.size)

@@ -98,7 +98,7 @@ object ProviderChatClient {
                     stopped = true
                 )
             }
-            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
+            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
             val parsedTurn = response.turn ?: runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
@@ -331,7 +331,7 @@ object ProviderChatClient {
                     when {
                         line.isEmpty() -> {
                             flush()
-                            if (!anthropic && openAiParser.isDone) break
+                            if (if (anthropic) anthropicParser.isDone else openAiParser.isDone) break
                         }
                         line.startsWith(":") -> Unit
                         line.startsWith("event:") -> event = line.removePrefix("event:").trim()

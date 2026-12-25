@@ -95,12 +95,19 @@ internal class AnthropicStreamParser {
 
     private val content = StringBuilder()
     private val calls = linkedMapOf<Int, MutableCall>()
+    private var done = false
+
+    val isDone: Boolean get() = done
 
     fun feed(event: String?, data: String): String? {
         val payload = data.trim()
         if (payload.isEmpty()) return null
         val root = runCatching { JsonParser.parseString(payload).asJsonObject }.getOrNull() ?: return null
         when (event ?: root.get("type")?.asString) {
+            "message_stop" -> {
+                done = true
+                return null
+            }
             "content_block_start" -> {
                 val index = root.get("index")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
                 val block = root.get("content_block")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null

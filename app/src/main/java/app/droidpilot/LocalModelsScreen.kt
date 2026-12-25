@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -43,7 +44,7 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
     val store = remember(context) { LocalModelStore(context) }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val device = remember { DeviceProfiler.profile(context) }
+    var device by remember { mutableStateOf(DeviceProfiler.profile(context)) }
     var query by remember { mutableStateOf("Qwen2.5 GGUF") }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
@@ -103,8 +104,10 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
                 searching = true
                 status = "Ищу модели и проверяю совместимость…"
                 scope.launch {
+                    val currentDevice = withContext(Dispatchers.IO) { DeviceProfiler.profile(context) }
+                    device = currentDevice
                     val result = withContext(Dispatchers.IO) {
-                        runCatching { HuggingFaceCatalog.compatibleFiles(query, device) }
+                        runCatching { HuggingFaceCatalog.compatibleFiles(query, currentDevice) }
                     }
                     searching = false
                     searched = true
@@ -121,7 +124,7 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
             enabled = !searching && !query.isBlank() && downloadingKey == null,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (searching) CircularProgressIndicator(Modifier.padding(end = 8.dp).then(Modifier), strokeWidth = 2.dp)
+            if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text(if (searching) "Проверяю…" else "Найти совместимые модели")
         }
 
