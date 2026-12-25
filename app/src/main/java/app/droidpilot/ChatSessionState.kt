@@ -6,8 +6,7 @@ package app.droidpilot
  */
 class ChatSessionState {
     private var generation = 0
-    private var lastSavedId: String? = null
-    private var lastSavedMessages: List<ChatMessage>? = null
+    private val lastSaved = mutableMapOf<String, List<ChatMessage>>()
 
     /** Starts a new reply and returns the token that identifies it. */
     fun beginReply(): Int {
@@ -40,11 +39,10 @@ class ChatSessionState {
         messages: List<ChatMessage>
     ): Boolean {
         if (!historyReady || isSending || messages.isEmpty()) return false
-        return conversationId != lastSavedId || messages != lastSavedMessages
+        return lastSaved[conversationId] != messages
     }
 
     fun markHistorySaved(conversationId: String, messages: List<ChatMessage>) {
-        lastSavedId = conversationId
-        lastSavedMessages = messages
+        lastSaved[conversationId] = messages
     }
 }
