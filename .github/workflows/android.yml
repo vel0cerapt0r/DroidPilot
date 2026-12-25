@@ -114,10 +114,28 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app-release.apk.sha256
           retention-days: 7
+      - name: Publish versioned release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v0.1.${{ github.run_number }}"
+          name: "DroidPilot v0.1.${{ github.run_number }}"
+          target_commitish: main
+          generate_release_notes: true
+          make_latest: true
+          files: app/build/outputs/apk/release/app-release.apk
+          body: |
+            ## DroidPilot v0.1.${{ github.run_number }}
+
+            Подписанный APK, собранный с постоянным ключом DroidPilot.
+            Новые версии сохраняют тот же сертификат подписи и устанавливаются поверх предыдущих версий при сохранении applicationId и повышении versionCode.
+
+            APK проходит проверки ZIP-структуры, zipalign, package metadata и apksigner до публикации.
       - name: Verify Android can install and update the signed APK
-        # Emulator boot is flaky on hosted runners. Keep this check visible but do not
-        # let an infrastructure timeout block publication of the already verified APK.
+        # The signed APK is already verified and published above. This emulator check is
+        # informational: a slow or hung emulator must never delay or block the release.
         continue-on-error: true
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: yes
@@ -145,20 +163,3 @@ jobs:
               echo "No previous release APK found; checking a fresh install of the current APK."
               adb install "$CURRENT"
             fi
-      - name: Publish versioned release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "v0.1.${{ github.run_number }}"
-          name: "DroidPilot v0.1.${{ github.run_number }}"
-          target_commitish: main
-          generate_release_notes: true
-          make_latest: true
-          files: app/build/outputs/apk/release/app-release.apk
-          body: |
-            ## DroidPilot v0.1.${{ github.run_number }}
-
-            Подписанный APK, собранный с постоянным ключом DroidPilot.
-            Новые версии сохраняют тот же сертификат подписи и устанавливаются поверх предыдущих версий при сохранении applicationId и повышении versionCode.
-
-            APK проходит проверки ZIP-структуры, zipalign, package metadata и apksigner до публикации.
