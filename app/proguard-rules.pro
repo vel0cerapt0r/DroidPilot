@@ -20,6 +20,7 @@
     native <methods>;
 }
 
+-dontwarn org.jspecify.**
 -dontwarn org.bouncycastle.**
 -dontwarn javax.annotation.**
 -dontwarn org.conscrypt.**
