@@ -145,7 +145,7 @@ object MarkdownPreview {
         .replace(">", "&gt;")
 }
 
-object FilePreviewLoader {
+internal object FilePreviewLoader {
     private val ARCHIVE_EXTENSIONS = setOf("docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip")
 
     fun load(context: Context, store: GeneratedFileStore, file: GeneratedFileRef): VisualPreviewContent {
