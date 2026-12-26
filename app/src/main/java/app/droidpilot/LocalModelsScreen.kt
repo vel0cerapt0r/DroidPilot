@@ -19,29 +19,34 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * Local GGUF models: searches Hugging Face, keeps only files that fit this device,
- * downloads them into app storage and lets the chat use the selected model.
+ * downloads them in a background service with resume and lets the chat use the selected model.
  */
 @Composable
 fun LocalModelsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { LocalModelStore(context) }
+    val settingsStore = remember(context) { LocalModelSettingsStore(context) }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var device by remember { mutableStateOf(DeviceProfiler.profile(context)) }
@@ -52,9 +57,36 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var installed by remember { mutableStateOf(store.listInstalled()) }
     var selectedId by remember { mutableStateOf(store.selectedId()) }
-    var downloadingKey by remember { mutableStateOf<String?>(null) }
-    var downloadProgress by remember { mutableStateOf(0f) }
+    var downloadState by remember { mutableStateOf(ModelDownloadManager.state) }
     var pendingDelete by remember { mutableStateOf<InstalledLocalModel?>(null) }
+    var settings by remember { mutableStateOf(settingsStore.read()) }
+    var maxTokensText by remember { mutableStateOf(settings.maxTokens.toString()) }
+    var speedTestingId by remember { mutableStateOf<String?>(null) }
+    var speedResult by remember { mutableStateOf<String?>(null) }
+
+    // Progress and completion of the background download service.
+    LaunchedEffect(Unit) {
+        var previousRunning = ModelDownloadManager.state?.running == true
+        var previousError = ModelDownloadManager.state?.error
+        while (true) {
+            val current = ModelDownloadManager.state
+            downloadState = current
+            if (previousRunning && current?.running == false) {
+                installed = store.listInstalled()
+                selectedId = store.selectedId()
+                status = when {
+                    current.completed -> "Модель загружена: ${current.fileName}"
+                    current.error != null -> "Загрузка не удалась: ${current.error}"
+                    else -> status
+                }
+            } else if (current?.error != null && current.error != previousError) {
+                status = "Загрузка не удалась: ${current.error}"
+            }
+            previousRunning = current?.running == true
+            previousError = current?.error
+            delay(400)
+        }
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -89,6 +121,63 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Настройки локальных моделей", style = MaterialTheme.typography.titleMedium)
+                Text("Размер контекста", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LocalModelSettingsStore.CONTEXT_OPTIONS.forEach { option ->
+                        if (settings.contextSize == option) {
+                            Button(onClick = {}) { Text(if (option >= 1024) "${option / 1024}K" else "$option") }
+                        } else {
+                            OutlinedButton(onClick = {
+                                settingsStore.setContextSize(option)
+                                settings = settingsStore.read()
+                            }) { Text(if (option >= 1024) "${option / 1024}K" else "$option") }
+                        }
+                    }
+                }
+                Text(
+                    "Больше контекста — длиннее диалог, но больше расход памяти. Изменение применится при следующем ответе.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = maxTokensText,
+                    onValueChange = { value -> if (value.all { it.isDigit() } && value.length <= 4) maxTokensText = value },
+                    label = { Text("Максимум токенов в ответе (${LocalModelSettingsStore.MIN_TOKENS}–${LocalModelSettingsStore.MAX_TOKENS})") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        val value = maxTokensText.toIntOrNull()
+                        if (value == null || value !in LocalModelSettingsStore.MIN_TOKENS..LocalModelSettingsStore.MAX_TOKENS) {
+                            status = "Лимит ответа должен быть от ${LocalModelSettingsStore.MIN_TOKENS} до ${LocalModelSettingsStore.MAX_TOKENS} токенов."
+                        } else {
+                            settingsStore.setMaxTokens(value)
+                            settings = settingsStore.read()
+                            status = "Лимит ответа сохранён: $value токенов."
+                        }
+                    }) { Text("Сохранить лимит") }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Скачивать только по Wi‑Fi", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = settings.wifiOnly, onCheckedChange = {
+                        settingsStore.setWifiOnly(it)
+                        settings = settingsStore.read()
+                    })
+                }
+                if (settings.lastTokensPerSecond > 0f) {
+                    Text(
+                        "Последний замер скорости: ${"%.1f".format(settings.lastTokensPerSecond)} ток/с",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         Text("Поиск совместимых моделей на Hugging Face", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = query,
@@ -97,7 +186,7 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
             placeholder = { Text("Например, Qwen2.5 GGUF") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            enabled = !searching && downloadingKey == null
+            enabled = !searching
         )
         Button(
             onClick = {
@@ -121,7 +210,7 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
                     }.onFailure { status = "Поиск не удался: ${it.message ?: "ошибка сети"}" }
                 }
             },
-            enabled = !searching && !query.isBlank() && downloadingKey == null,
+            enabled = !searching && query.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -135,7 +224,7 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
             results.forEach { (file, compatibility) ->
                 val key = file.repoId + "|" + file.fileName
                 val alreadyInstalled = installed.any { it.repoId == file.repoId && it.fileName == file.fileName }
-                val isDownloading = downloadingKey == key
+                val isDownloading = downloadState?.running == true && downloadState?.key == key
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(file.fileName, style = MaterialTheme.typography.bodyMedium)
@@ -148,40 +237,26 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
                         if (alreadyInstalled) {
                             Text("Уже загружено", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         } else if (isDownloading) {
-                            LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
-                            Text("Загружено ${(downloadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                            val downloaded = downloadState?.downloaded ?: 0L
+                            val total = (downloadState?.total ?: file.sizeBytes).coerceAtLeast(1L)
+                            val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                            Text(
+                                "Загружено ${(fraction * 100).toInt()}% · ${LocalModelPolicy.formatGb(downloaded)} из ${LocalModelPolicy.formatGb(total)}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            TextButton(onClick = { ModelDownloadManager.cancel() }) { Text("Отменить загрузку") }
                         } else {
                             OutlinedButton(
                                 onClick = {
-                                    downloadingKey = key
-                                    downloadProgress = 0f
-                                    status = "Загружаю ${file.fileName}…"
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                val target = store.targetFile(file.repoId, file.fileName)
-                                                if (target.exists()) target.delete()
-                                                HuggingFaceCatalog.download(file, target) { done, total ->
-                                                    if (total > 0) {
-                                                        val fraction = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                                        mainHandler.post { downloadProgress = fraction }
-                                                    }
-                                                }
-                                                store.registerDownloaded(file.repoId, file.fileName, file.quant)
-                                            }
-                                        }
-                                        result.onSuccess {
-                                            installed = store.listInstalled()
-                                            status = "Модель загружена: ${file.fileName}"
-                                        }.onFailure {
-                                            store.targetFile(file.repoId, file.fileName).delete()
-                                            status = "Загрузка не удалась: ${it.message ?: "ошибка сети"}"
-                                        }
-                                        downloadingKey = null
+                                    if (ModelDownloadManager.start(context, file)) {
+                                        status = "Загрузка ${file.fileName} началась в фоне. Можно свернуть приложение."
+                                    } else {
+                                        status = "Уже идёт другая загрузка. Дождитесь её окончания."
                                     }
                                 },
-                                enabled = downloadingKey == null
-                            ) { Text("Скачать") }
+                                enabled = downloadState?.running != true
+                            ) { Text(if (downloadState?.error != null && downloadState?.key == key) "Скачать снова" else "Скачать") }
                         }
                     }
                 }
@@ -203,20 +278,50 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (selectedId == model.id) {
-                                Text("Выбрана для чата ✓", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+                                Text("Выбрана для чата ✓", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             } else {
                                 OutlinedButton(
                                     onClick = {
                                         store.select(model.id)
                                         selectedId = model.id
-                                        status = "Модель «${model.fileName}» выбрана для чата. Откройте чат и выберите её в меню провайдера или она уже выбрана."
+                                        status = "Модель «${model.fileName}» выбрана для чата."
                                     },
-                                    enabled = downloadingKey == null
+                                    enabled = downloadState?.running != true
                                 ) { Text("Использовать в чате") }
                             }
-                            TextButton(onClick = { pendingDelete = model }, enabled = downloadingKey == null) {
+                            OutlinedButton(
+                                onClick = {
+                                    speedTestingId = model.id
+                                    speedResult = null
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                if (!java.io.File(model.path).exists()) error("Файл модели не найден")
+                                                LocalModelRuntime.complete(
+                                                    model.path,
+                                                    "Ты кратко отвечаешь.",
+                                                    "Напиши одно короткое предложение о телефоне.",
+                                                    maxTokens = 32,
+                                                    contextSize = settingsStore.read().contextSize
+                                                )
+                                            }
+                                        }
+                                        result.onSuccess { completion ->
+                                            settingsStore.setLastTokensPerSecond(completion.tokensPerSecond)
+                                            settings = settingsStore.read()
+                                            speedResult = "Скорость «${model.fileName}»: ${"%.1f".format(completion.tokensPerSecond)} ток/с (${completion.tokensGenerated} токенов)"
+                                        }.onFailure { error ->
+                                            speedResult = "Замер не удался: ${error.message ?: "ошибка"}"
+                                        }
+                                        speedTestingId = null
+                                        mainHandler.post { }
+                                    }
+                                },
+                                enabled = speedTestingId == null && downloadState?.running != true
+                            ) { Text(if (speedTestingId == model.id) "Считаю…" else "Замерить скорость") }
+                            TextButton(onClick = { pendingDelete = model }, enabled = downloadState?.running != true) {
                                 Text("Удалить", color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -224,10 +329,18 @@ fun LocalModelsScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+        speedResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        if (downloadState?.running == true) {
+            Text(
+                "Идёт загрузка: ${downloadState?.fileName}. Она продолжится в фоне; при обрыве сети файл докачается с места остановки.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
 
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         Text(
-            "Модели скачиваются из Hugging Face в личную папку приложения. Файлы больше 12 ГБ не поддерживаются; составные модели из нескольких частей в списке не показываются.",
+            "Модели скачиваются из Hugging Face в личную папку приложения. Файлы больше 12 ГБ не поддерживаются; составные модели из нескольких частей в списке не показываются. Бесплатная версия движка не отдаёт токены по одному, поэтому ответ появляется целиком.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

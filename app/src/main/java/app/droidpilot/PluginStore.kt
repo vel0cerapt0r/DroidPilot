@@ -39,6 +39,14 @@ class PluginStore(context: Context) {
 
     fun remove(id: String) = save(list().filterNot { it.id == id })
 
+    /** Raw JSON list of installed plugins for the full app backup. */
+    fun exportRaw(): String = prefs.getString("installed", "[]") ?: "[]"
+
+    fun importRaw(raw: String) {
+        val array = JSONArray(raw)
+        check(prefs.edit().putString("installed", array.toString()).commit()) { "Не удалось сохранить плагины" }
+    }
+
     private fun save(plugins: List<PluginManifest>) {
         val array = JSONArray()
         plugins.forEach { plugin ->

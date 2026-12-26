@@ -51,19 +51,30 @@ object IntegrationTools {
     const val GITHUB_PLUGIN = "droidpilot.github"
     const val DOCUMENTS_CREATE_TOOL = "documents.create"
 
-    fun create(context: Context, enabledPlugins: Set<String>): List<McpTool> {
+    fun create(
+        context: Context,
+        enabledPlugins: Set<String>,
+        confirmAction: ((String) -> Boolean)? = null
+    ): List<McpTool> {
         val tools = mutableListOf<McpTool>()
-        if (CALENDAR_PLUGIN in enabledPlugins) tools.addAll(calendarTools(context))
-        if (CONTACTS_PLUGIN in enabledPlugins) tools.addAll(contactsTools(context))
+        if (CALENDAR_PLUGIN in enabledPlugins) tools.addAll(calendarTools(context, confirmAction))
+        if (CONTACTS_PLUGIN in enabledPlugins) tools.addAll(contactsTools(context, confirmAction))
         if (DOCUMENTS_PLUGIN in enabledPlugins) tools.addAll(documentTools(context))
-        if (GITHUB_PLUGIN in enabledPlugins) tools.addAll(githubTools(context))
-        if (GMAIL_PLUGIN in enabledPlugins) tools.addAll(gmailTools(context))
+        if (GITHUB_PLUGIN in enabledPlugins) tools.addAll(githubTools(context, confirmAction))
+        if (GMAIL_PLUGIN in enabledPlugins) tools.addAll(gmailTools(context, confirmAction))
         return tools
+    }
+
+    /** Mutating integration tools must be approved by the user before they run. */
+    private fun requireConfirmation(confirmAction: ((String) -> Boolean)?, message: String) {
+        val approve = confirmAction
+            ?: error("Действие требует подтверждения пользователя, но диалог подтверждения недоступен")
+        check(approve.invoke(message)) { "Пользователь отклонил действие" }
     }
 
     // ---------- Calendar ----------
 
-    private fun calendarTools(context: Context): List<McpTool> = listOf(
+    private fun calendarTools(context: Context, confirmAction: ((String) -> Boolean)?): List<McpTool> = listOf(
         McpTool(
             name = "calendar.list_events",
             description = "List Android calendar events in a time range. Provide from and to as ISO dates or date-times (for example 2026-12-26 or 2026-12-26 10:00).",
@@ -117,6 +128,10 @@ object IntegrationTools {
             val start = IntegrationDateTime.parse(args.required("start"))
             val end = args.optional("end")?.let { IntegrationDateTime.parse(it) } ?: (start + 60 * 60 * 1000L)
             require(end > start) { "Конец события должен быть позже начала" }
+            requireConfirmation(
+                confirmAction,
+                "Добавить событие в календарь: «$title», ${IntegrationDateTime.format(start)}–${IntegrationDateTime.format(end)}?"
+            )
             val calendarId = writableCalendarId(context)
             val values = ContentValues().apply {
                 put(CalendarContract.Events.CALENDAR_ID, calendarId)
@@ -149,7 +164,7 @@ object IntegrationTools {
 
     // ---------- Contacts ----------
 
-    private fun contactsTools(context: Context): List<McpTool> = listOf(
+    private fun contactsTools(context: Context, confirmAction: ((String) -> Boolean)?): List<McpTool> = listOf(
         McpTool(
             name = "contacts.search",
             description = "Search phone contacts by name or number and return names, phone numbers and emails.",
@@ -203,6 +218,10 @@ object IntegrationTools {
             val phone = args.optional("phone")?.trim().orEmpty()
             val email = args.optional("email")?.trim().orEmpty()
             require(phone.isNotEmpty() || email.isNotEmpty()) { "Укажите телефон или email контакта" }
+            requireConfirmation(
+                confirmAction,
+                "Создать контакт «$name»" + listOfNotNull(phone.takeIf { it.isNotEmpty() }, email.takeIf { it.isNotEmpty() }).joinToString(", ", prefix = ": ") + "?"
+            )
             val resolver = context.contentResolver
             val rawUri = resolver.insert(
                 ContactsContract.RawContacts.CONTENT_URI,
@@ -345,7 +364,7 @@ object IntegrationTools {
 
     // ---------- GitHub ----------
 
-    private fun githubTools(context: Context): List<McpTool> = listOf(
+    private fun githubTools(context: Context, confirmAction: ((String) -> Boolean)?): List<McpTool> = listOf(
         McpTool(
             name = "github.get_file",
             description = "Read a text file from a GitHub repository. Provide owner, repo, path and optional ref (branch, tag or commit).",
@@ -385,6 +404,11 @@ object IntegrationTools {
             require(content.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Файл больше 2 МБ" }
             val message = args.optional("message")?.takeIf(String::isNotBlank) ?: "Update $path from DroidPilot"
             val branch = args.optional("branch")?.trim()?.takeIf(String::isNotEmpty)
+            requireConfirmation(
+                confirmAction,
+                "Записать файл «$path» (${content.length} символов) в GitHub-репозиторий $owner/$repo" +
+                    (branch?.let { " (ветка $it)" } ?: "") + ". Коммит: «${message.take(120)}»?"
+            )
             val baseUrl = "https://api.github.com/repos/$owner/$repo/contents/${encodePath(path)}"
             val existing = httpRequest("GET", baseUrl + (branch?.let { "?ref=" + URLEncoder.encode(it, "UTF-8") } ?: ""), githubHeaders(token))
             val sha = if (existing.status in 200..299) {
@@ -451,6 +475,7 @@ object IntegrationTools {
             val repo = validRepo(args.required("repo"))
             val title = args.required("title").trim().take(250)
             require(title.isNotEmpty()) { "Укажите заголовок issue" }
+            requireConfirmation(confirmAction, "Создать issue «$title» в GitHub-репозитории $owner/$repo?")
             val payload = JsonObject().apply {
                 addProperty("title", title)
                 args.optional("body")?.let { addProperty("body", it.take(60_000)) }
@@ -504,7 +529,7 @@ object IntegrationTools {
 
     // ---------- Gmail ----------
 
-    private fun gmailTools(context: Context): List<McpTool> = listOf(
+    private fun gmailTools(context: Context, confirmAction: ((String) -> Boolean)?): List<McpTool> = listOf(
         McpTool(
             name = "gmail.list",
             description = "Search Gmail messages. Provide optional query in Gmail search syntax (for example from:boss@example.com is:unread) and optional maxResults.",
@@ -552,6 +577,12 @@ object IntegrationTools {
             val subject = args.required("subject").trim().take(300)
             val body = args.required("body")
             require(body.toByteArray(Charsets.UTF_8).size <= 512 * 1024) { "Письмо слишком большое" }
+            requireConfirmation(
+                confirmAction,
+                "Отправить письмо на ${to.joinToString(", ")}" +
+                    (cc.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = ", копия ") ?: "") +
+                    " с темой «${subject.take(120)}»?"
+            )
             val raw = buildString {
                 append("To: ").append(to.joinToString(", ")).append("\r\n")
                 if (cc.isNotEmpty()) append("Cc: ").append(cc.joinToString(", ")).append("\r\n")

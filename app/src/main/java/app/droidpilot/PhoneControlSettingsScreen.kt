@@ -76,9 +76,14 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
         ) { update(settings.copy(allowTextInput = it)) }
         SettingSwitch(
             "Системные действия",
-            "Разрешить системные команды, например «Назад».",
+            "Разрешить системные команды: «Назад», «Домой», «Недавние приложения».",
             settings.allowGlobalActions
         ) { update(settings.copy(allowGlobalActions = it)) }
+        SettingSwitch(
+            "Открытие приложений",
+            "Разрешить MCP открывать приложения на телефоне по названию или имени пакета.",
+            settings.allowOpenApp
+        ) { update(settings.copy(allowOpenApp = it)) }
         HorizontalDivider()
         SettingSwitch(
             "Требовать подтверждение действий",
@@ -86,7 +91,7 @@ fun PhoneControlSettingsScreen(modifier: Modifier = Modifier) {
             settings.requireConfirmation
         ) { update(settings.copy(requireConfirmation = it)) }
         Text(
-            "MCP работает внутри процесса приложения: отдельный сетевой MCP-сервер, туннель или внешний клиент не требуются. Сейчас доступны JSON-RPC initialize, ping, tools/list и tools/call, а также инструменты статуса, чтения текста с экрана, открытия настроек Android, касания, свайпа, ввода текста и команды «Назад».",
+            "MCP работает внутри процесса приложения: отдельный сетевой MCP-сервер, туннель или внешний клиент не требуются. Сейчас доступны JSON-RPC initialize, ping, tools/list и tools/call, а также инструменты статуса, чтения текста с экрана, снимка экрана, открытия настроек Android, касания, долгого нажатия, свайпа, прокрутки, ввода текста, открытия приложений, команд «Назад», «Домой» и «Недавние приложения».",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

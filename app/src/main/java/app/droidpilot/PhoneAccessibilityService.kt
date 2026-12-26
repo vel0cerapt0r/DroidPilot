@@ -2,6 +2,8 @@ package app.droidpilot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
@@ -55,6 +57,74 @@ class PhoneAccessibilityService : AccessibilityService() {
             null
         )
     }
+
+    fun longPress(x: Float, y: Float): Boolean = onServiceThread {
+        val path = Path().apply { moveTo(x, y) }
+        dispatchGesture(
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 650))
+                .build(),
+            null,
+            null
+        )
+    }
+
+    /** Scrolls the screen content up (shows lower content) or down (shows upper content). */
+    fun scroll(direction: String): Boolean {
+        val metrics = resources.displayMetrics
+        val centerX = metrics.widthPixels / 2f
+        val high = metrics.heightPixels * 0.3f
+        val low = metrics.heightPixels * 0.7f
+        val (fromY, toY) = when (direction.lowercase()) {
+            "down" -> low to high
+            else -> high to low
+        }
+        return swipe(centerX, fromY, centerX, toY, 350L)
+    }
+
+    /** Opens an installed app by package name or by a part of its visible name. Returns the opened label. */
+    fun openApp(query: String): String? {
+        val text = query.trim()
+        if (text.isEmpty()) return null
+        var opened: String? = null
+        onServiceThread {
+            runCatching {
+                val packageManager = packageManager
+                val direct = if (text.contains('.')) packageManager.getLaunchIntentForPackage(text) else null
+                if (direct != null) {
+                    direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val label = runCatching {
+                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(text, 0)).toString()
+                    }.getOrDefault(text)
+                    startActivity(direct)
+                    opened = label
+                    return@runCatching
+                }
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val candidates = packageManager.queryIntentActivities(launcher, PackageManager.MATCH_ALL)
+                val match = candidates.firstOrNull { info ->
+                    info.loadLabel(packageManager).toString().contains(text, ignoreCase = true)
+                } ?: candidates.firstOrNull { info ->
+                    info.activityInfo.packageName.contains(text, ignoreCase = true)
+                }
+                if (match != null) {
+                    val activityInfo = match.activityInfo
+                    val launch = Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClassName(activityInfo.packageName, activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    opened = match.loadLabel(packageManager).toString()
+                }
+            }
+            opened != null
+        }
+        return opened
+    }
+
+    fun pressHome(): Boolean = onServiceThread { performGlobalAction(GLOBAL_ACTION_HOME) }
+
+    fun pressRecents(): Boolean = onServiceThread { performGlobalAction(GLOBAL_ACTION_RECENTS) }
 
     fun readScreenText(): String? {
         var captured: String? = null

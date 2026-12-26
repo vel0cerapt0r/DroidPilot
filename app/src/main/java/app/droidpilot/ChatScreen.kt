@@ -565,19 +565,27 @@ fun ChatScreen(
                     append("Ассистент:")
                 }
                 status = "Локальная модель думает… Пожалуйста, подождите."
+                val localSettings = LocalModelSettingsStore(context).read()
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         if (!java.io.File(model.path).exists()) error("Файл модели не найден. Загрузите её заново.")
-                        LocalModelRuntime.complete(model.path, systemPrompt, prompt)
+                        LocalModelRuntime.complete(
+                            model.path, systemPrompt, prompt,
+                            maxTokens = localSettings.maxTokens,
+                            contextSize = localSettings.contextSize
+                        )
                     }
                 }
                 if (!sessionState.owns(myGeneration)) return@launch
-                result.onSuccess { answer ->
+                result.onSuccess { completion ->
+                    val answer = completion.text
                     messages.add(ChatMessage("assistant", answer))
                     val used = UsagePolicy.estimateReplyTokens(userText, answer)
                     usageStore.addTokens(used)
+                    usageStore.addBreakdown("Локальная модель · ${model.fileName}", used, 0.0)
                     val limitNow = appSettingsStore.read().dailyTokenLimit
-                    status = "≈$used токенов за ответ · сегодня ${usageStore.todayTokens()}" + if (limitNow > 0) " из $limitNow" else ""
+                    val speedNote = if (completion.tokensPerSecond > 0f) " · ${String.format(java.util.Locale.US, "%.1f", completion.tokensPerSecond)} ток/с" else ""
+                    status = "≈$used токенов за ответ$speedNote · сегодня ${usageStore.todayTokens()}" + if (limitNow > 0) " из $limitNow" else ""
                 }.onFailure { error ->
                     status = "Локальная модель не ответила: ${error.message ?: "неизвестная ошибка"}. Можно повторить кнопкой «Повторить» под сообщением."
                 }
@@ -675,8 +683,21 @@ fun ChatScreen(
                 UsagePolicy.estimateCostUsd(inputTokens, outputTokens, it.inputPricePerMillion, it.outputPricePerMillion)
             } ?: 0.0
             if (requestCost > 0.0) usageStore.addCost(requestCost)
+            if (used > 0 || requestCost > 0.0) {
+                val modelLabel = (selectedProviderForRequest?.name ?: "Провайдер") + " · " +
+                    selectedModelForRequest.ifBlank { selectedProviderForRequest?.modelId.orEmpty() }
+                usageStore.addBreakdown(modelLabel, used, requestCost)
+            }
             val limitNow = appSettingsStore.read().dailyTokenLimit
-            val costNote = if (requestCost > 0.0) " · ${UsagePolicy.formatUsd(requestCost)} за ответ · сегодня ${UsagePolicy.formatUsd(usageStore.todayCostUsd())}" else ""
+            val costLimit = appSettingsStore.read().dailyCostLimitUsd
+            val todayCostNow = usageStore.todayCostUsd()
+            val budgetNote = when {
+                costLimit <= 0.0 -> null
+                todayCostNow >= costLimit -> "⚠ Дневной лимит расходов превышен: ${UsagePolicy.formatUsd(todayCostNow)} из ${UsagePolicy.formatUsd(costLimit)}"
+                todayCostNow >= costLimit * 0.8 -> "⚠ Расход близок к дневному лимиту: ${UsagePolicy.formatUsd(todayCostNow)} из ${UsagePolicy.formatUsd(costLimit)}"
+                else -> null
+            }
+            val costNote = if (requestCost > 0.0) " · ${UsagePolicy.formatUsd(requestCost)} за ответ · сегодня ${UsagePolicy.formatUsd(todayCostNow)}" else ""
             val usageNote = if (used > 0) "≈$used токенов$costNote · сегодня ${usageStore.todayTokens()}" + if (limitNow > 0) " из $limitNow" else "" else null
             val baseStatus = when {
                 result.stopped -> "Генерация остановлена"
@@ -684,7 +705,7 @@ fun ChatScreen(
                 result.message != "OK" -> result.message
                 else -> null
             }
-            status = listOfNotNull(baseStatus, usageNote).joinToString(" · ").ifBlank { null }
+            status = listOfNotNull(baseStatus, usageNote, budgetNote).joinToString(" · ").ifBlank { null }
             isSending = false
             streamControl = null
         }
@@ -754,6 +775,31 @@ fun ChatScreen(
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Чем займёмся?", style = MaterialTheme.typography.headlineSmall)
                             Text("Задавайте вопросы, управляйте телефоном или откройте Python-редактор кнопкой </> рядом с полем ввода.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            val quickActions = listOf(
+                                "Найти в интернете" to "Найди в интернете: ",
+                                "Календарь" to "Что у меня в календаре сегодня?",
+                                "Запустить Python" to "Посчитай на Python: ",
+                                "Создать фото" to "Создай изображение: "
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                quickActions.take(2).forEach { (label, template) ->
+                                    AssistChip(
+                                        onClick = { if (!isSending && !isGeneratingImage) { input = template; status = null } },
+                                        label = { Text(label) },
+                                        enabled = !isSending && !isGeneratingImage
+                                    )
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                quickActions.drop(2).forEach { (label, template) ->
+                                    AssistChip(
+                                        onClick = { if (!isSending && !isGeneratingImage) { input = template; status = null } },
+                                        label = { Text(label) },
+                                        enabled = !isSending && !isGeneratingImage
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1170,7 +1216,8 @@ fun ChatScreen(
                         onClick = {
                             if (isSending) {
                                 if (localMode) {
-                                    status = "Локальная модель не поддерживает остановку. Дождитесь ответа."
+                                    stopActiveGeneration()
+                                    status = "Остановлено. Локальная модель досчитает ответ в фоне; в чат он не попадёт."
                                     return@FilledIconButton
                                 }
                                 streamControl?.cancel()

@@ -23,7 +23,7 @@ class EmbeddedMcpRuntime(
         tools.add(PdfDocumentMcpTools.create(context))
         imageGenerator?.let { tools.add(ImageGenerationMcpTools.create(context, it)) }
         imageEditor?.let { tools.add(ImageGenerationMcpTools.createEditor(context, it)) }
-        tools.addAll(IntegrationTools.create(context, enabledPlugins))
+        tools.addAll(IntegrationTools.create(context, enabledPlugins, confirmPhoneAction))
         registerLocalMcpTools(tools, pythonExecutor)
         // Phone-control settings must not disable independent local tools such as Python.
         if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)
@@ -34,7 +34,7 @@ class EmbeddedMcpRuntime(
             schema(),
         ) { _ ->
             val settings = settingsStore.read()
-            "MCP=${if (settings.mcpEnabled) "enabled" else "disabled"}; accessibility=${if (PhoneAccessibilityService.isConnected()) "connected" else "not connected"}; gestures=${settings.allowGestures}; textInput=${settings.allowTextInput}; screenRead=${settings.allowScreenRead}; globalActions=${settings.allowGlobalActions}"
+            "MCP=${if (settings.mcpEnabled) "enabled" else "disabled"}; accessibility=${if (PhoneAccessibilityService.isConnected()) "connected" else "not connected"}; gestures=${settings.allowGestures}; textInput=${settings.allowTextInput}; screenRead=${settings.allowScreenRead}; globalActions=${settings.allowGlobalActions}; openApp=${settings.allowOpenApp}"
         },
         McpTool(
             "phone.read_screen",
@@ -116,6 +116,61 @@ class EmbeddedMcpRuntime(
             requireAllowed(PhoneAction.PRESS_BACK, "Выполнить системное действие «Назад»?")
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
+        },
+        McpTool(
+            "phone.long_press",
+            "Long-press a screen coordinate. Requires gesture control to be enabled in DroidPilot settings.",
+            objectSchema("x" to "number", "y" to "number")
+        ) { args ->
+            val x = args.requiredFloat("x")
+            val y = args.requiredFloat("y")
+            require(x >= 0 && y >= 0 && x < context.resources.displayMetrics.widthPixels && y < context.resources.displayMetrics.heightPixels) {
+                "Coordinates are outside the screen"
+            }
+            requireAllowed(PhoneAction.LONG_PRESS, "Долгое нажатие в точке (${x.toInt()}, ${y.toInt()})?")
+            check(PhoneAccessibilityService.instance?.longPress(x, y) == true) { "Accessibility service is not enabled or gesture failed" }
+            "Long press dispatched at ($x, $y)"
+        },
+        McpTool(
+            "phone.scroll",
+            "Scroll the current screen content. Direction is 'up' (show lower content) or 'down' (show upper content). Requires gesture control.",
+            objectSchema("direction" to "string")
+        ) { args ->
+            val raw = args.get("direction")?.asString?.trim()?.lowercase().orEmpty()
+            require(raw == "up" || raw == "down") { "direction must be 'up' or 'down'" }
+            requireAllowed(PhoneAction.SCROLL, "Прокрутить экран " + (if (raw == "up") "вверх" else "вниз") + "?")
+            check(PhoneAccessibilityService.instance?.scroll(raw) == true) { "Accessibility service is not enabled or gesture failed" }
+            "Scroll dispatched"
+        },
+        McpTool(
+            "phone.open_app",
+            "Open an installed Android app by its visible name (part of the name is enough) or by package name. Requires app opening to be enabled.",
+            objectSchema("app" to "string")
+        ) { args ->
+            val query = args.get("app")?.asString?.trim().orEmpty()
+            require(query.isNotEmpty() && query.length <= 100) { "app is required" }
+            requireAllowed(PhoneAction.OPEN_APP, "Открыть приложение «$query»?")
+            val opened = PhoneAccessibilityService.instance?.openApp(query)
+            check(opened != null) { "Приложение «$query» не найдено на устройстве или служба доступа не включена" }
+            "Приложение открыто: $opened"
+        },
+        McpTool(
+            "phone.home",
+            "Go to the Android home screen. Requires global actions to be enabled.",
+            schema()
+        ) { _ ->
+            requireAllowed(PhoneAction.HOME, "Перейти на главный экран?")
+            check(PhoneAccessibilityService.instance?.pressHome() == true) { "Accessibility service is not enabled" }
+            "Home action dispatched"
+        },
+        McpTool(
+            "phone.recents",
+            "Open the recent apps screen. Requires global actions to be enabled.",
+            schema()
+        ) { _ ->
+            requireAllowed(PhoneAction.RECENTS, "Открыть экран недавних приложений?")
+            check(PhoneAccessibilityService.instance?.pressRecents() == true) { "Accessibility service is not enabled" }
+            "Recents action dispatched"
         },
         McpTool(
             "phone.screenshot",

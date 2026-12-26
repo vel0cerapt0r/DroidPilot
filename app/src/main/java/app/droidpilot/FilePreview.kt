@@ -2,7 +2,12 @@ package app.droidpilot
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.os.Handler
+import android.os.ParcelFileDescriptor
 import android.os.IBinder
 import android.os.Looper
 import android.os.Messenger
@@ -44,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -64,6 +70,7 @@ internal data class ProgramPreview(val title: String, val code: String)
 /** Content prepared for the visual preview window of a generated file. */
 internal data class VisualPreviewContent(
     val html: String? = null,
+    val markdownSource: String? = null,
     val bitmap: Bitmap? = null,
     val text: String? = null,
     val note: String? = null,
@@ -73,7 +80,7 @@ internal data class VisualPreviewContent(
 
 /** Converts simple Markdown to a styled HTML page for the preview window. */
 object MarkdownPreview {
-    fun toHtml(markdown: String): String {
+    fun toHtml(markdown: String, dark: Boolean = false): String {
         fun inline(escaped: String): String = escaped
             .replace(Regex("\\*\\*([^*]+)\\*\\*"), "<strong>$1</strong>")
             .replace(Regex("`([^`]+)`"), "<code>$1</code>")
@@ -126,15 +133,20 @@ object MarkdownPreview {
         }
         closeList()
         if (inCode) body.append("</code></pre>\n")
+        val colors = if (dark) {
+            "body{color:#e5eef2;background:#101820}pre{background:#243440}a{color:#80cbc4}"
+        } else {
+            "body{color:#17232d;background:#ffffff}pre{background:#f1f5f8}a{color:#00695c}"
+        }
         return """
             <!DOCTYPE html><html><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
-            body{font-family:sans-serif;font-size:16px;line-height:1.5;padding:8px 12px;color:#17232d;background:#ffffff;word-wrap:break-word}
+            body{font-family:sans-serif;font-size:16px;line-height:1.5;padding:8px 12px;word-wrap:break-word}
             h1,h2,h3,h4,h5,h6{line-height:1.25}
-            pre{background:#f1f5f8;padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
+            pre{padding:10px;border-radius:8px;overflow-x:auto;font-size:13px}
             code{font-family:monospace}
-            a{color:#00695c}
+            $colors
             </style></head><body>
         """.trimIndent() + body.toString() + "</body></html>"
     }
@@ -148,36 +160,37 @@ object MarkdownPreview {
 internal object FilePreviewLoader {
     private val ARCHIVE_EXTENSIONS = setOf("docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip")
 
-    fun load(context: Context, store: GeneratedFileStore, file: GeneratedFileRef): VisualPreviewContent {
-        val name = file.fileName.lowercase()
+    fun load(context: Context, store: GeneratedFileStore, file: GeneratedFileRef): VisualPreviewContent =
+        loadBytes(context, file.fileName, file.mimeType, store.readBytes(file))
+
+    /** Builds preview content from raw bytes, used for generated files and workspace files. */
+    fun loadBytes(context: Context, fileName: String, mimeType: String, bytes: ByteArray): VisualPreviewContent {
+        val name = fileName.lowercase()
         val extension = name.substringAfterLast('.', "")
-        val mime = file.mimeType.lowercase()
+        val mime = mimeType.lowercase()
         return when {
             extension in setOf("html", "htm") || mime == "text/html" -> {
-                val text = store.readBytes(file).toString(Charsets.UTF_8)
-                VisualPreviewContent(html = text)
+                VisualPreviewContent(html = bytes.toString(Charsets.UTF_8))
             }
             extension in setOf("md", "markdown") || mime == "text/markdown" -> {
-                val text = store.readBytes(file).toString(Charsets.UTF_8)
-                VisualPreviewContent(html = MarkdownPreview.toHtml(text))
+                VisualPreviewContent(markdownSource = bytes.toString(Charsets.UTF_8))
             }
             extension == "py" || mime.contains("python") -> {
-                VisualPreviewContent(text = store.readBytes(file).toString(Charsets.UTF_8), python = true)
+                VisualPreviewContent(text = bytes.toString(Charsets.UTF_8), python = true)
             }
             mime.startsWith("image/") -> {
-                val bitmap = store.previewBitmap(file) ?: return VisualPreviewContent(message = "Не удалось прочитать изображение.")
+                val bitmap = decodeImage(bytes) ?: return VisualPreviewContent(message = "Не удалось прочитать изображение.")
                 VisualPreviewContent(bitmap = bitmap)
             }
             extension == "pdf" || mime == "application/pdf" -> {
-                val bitmap = store.previewBitmap(file) ?: return VisualPreviewContent(message = "Не удалось прочитать PDF.")
+                val bitmap = renderPdf(context, bytes) ?: return VisualPreviewContent(message = "Не удалось прочитать PDF.")
                 VisualPreviewContent(bitmap = bitmap, note = "Показана первая страница PDF. Для всех страниц откройте файл в приложении.")
             }
             extension == "rtf" || mime.contains("rtf") -> {
-                VisualPreviewContent(text = ChatAttachmentReader.extractRtfText(store.readBytes(file)))
+                VisualPreviewContent(text = ChatAttachmentReader.extractRtfText(bytes))
             }
             extension in ARCHIVE_EXTENSIONS -> {
-                val bytes = store.readBytes(file)
-                val temp = File(File(context.cacheDir, "generated_preview").apply { mkdirs() }, "${file.id}.$extension")
+                val temp = File(File(context.cacheDir, "generated_preview").apply { mkdirs() }, "preview_${System.nanoTime()}.$extension")
                 try {
                     temp.writeBytes(bytes)
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", temp)
@@ -190,22 +203,53 @@ internal object FilePreviewLoader {
             }
             extension in setOf("txt", "csv", "json", "xml", "yaml", "yml", "sql", "log", "js", "css", "ts", "kt", "java", "sh") ||
                 mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") || mime.contains("yaml") || mime.contains("javascript") -> {
-                val text = store.readTextPreview(file)
-                if (text == null) VisualPreviewContent(message = "Встроенный предпросмотр для этого формата недоступен. Откройте файл в приложении или скачайте его.")
-                else VisualPreviewContent(text = text)
+                VisualPreviewContent(text = bytes.toString(Charsets.UTF_8).take(200_000))
             }
             else -> {
-                val text = store.readTextPreview(file)
-                if (text != null) VisualPreviewContent(text = text)
+                val textual = mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")
+                if (textual) VisualPreviewContent(text = bytes.toString(Charsets.UTF_8).take(200_000))
                 else VisualPreviewContent(message = "Встроенный предпросмотр для этого формата недоступен. Откройте файл в приложении или скачайте его.")
             }
         }
     }
+
+    private fun decodeImage(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+
+    private fun renderPdf(context: Context, bytes: ByteArray): Bitmap? {
+        val directory = File(context.cacheDir, "generated_preview").apply { mkdirs() }
+        val temp = File.createTempFile("droidpilot-preview-", ".pdf", directory)
+        return try {
+            temp.writeBytes(bytes)
+            ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    if (renderer.pageCount == 0) return null
+                    renderer.openPage(0).use { page ->
+                        val scale = minOf(2.5f, 1800f / page.width.toFloat())
+                        val bitmap = Bitmap.createBitmap(
+                            (page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        Canvas(bitmap).drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
+                    }
+                }
+            }
+        } finally {
+            temp.delete()
+        }
+    }
 }
 
-/** Renders HTML (programs, sites, Markdown) with CSS and JavaScript in its own window. */
+/** Renders HTML (programs, sites, Markdown) in its own window. Can match the theme and block network access. */
 @Composable
-internal fun HtmlWebView(html: String, modifier: Modifier = Modifier) {
+internal fun HtmlWebView(
+    html: String,
+    modifier: Modifier = Modifier,
+    darkTheme: Boolean = false,
+    blockNetwork: Boolean = true
+) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -214,19 +258,79 @@ internal fun HtmlWebView(html: String, modifier: Modifier = Modifier) {
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                setBackgroundColor(android.graphics.Color.WHITE)
+                settings.blockNetworkLoads = blockNetwork
+                setBackgroundColor(if (darkTheme) android.graphics.Color.parseColor("#101820") else android.graphics.Color.WHITE)
                 webViewClient = WebViewClient()
-                tag = html
                 loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
         update = { view ->
-            if (view.tag != html) {
-                view.tag = html
+            val state = Triple(html, darkTheme, blockNetwork)
+            if (view.tag != state) {
+                view.tag = state
+                view.settings.blockNetworkLoads = blockNetwork
+                view.setBackgroundColor(if (darkTheme) android.graphics.Color.parseColor("#101820") else android.graphics.Color.WHITE)
                 view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         }
     )
+}
+
+/** Shared visual body for generated and workspace file preview windows. */
+@Composable
+private fun PreviewBody(
+    content: VisualPreviewContent?,
+    loading: Boolean,
+    error: String?,
+    fileName: String,
+    darkTheme: Boolean,
+    blockNetwork: Boolean,
+    onRunPython: ((ProgramPreview) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier.fillMaxWidth()) {
+        val current = content
+        when {
+            loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            error != null -> Text(error, color = MaterialTheme.colorScheme.error)
+            current == null -> Text("Предпросмотр недоступен.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            current.html != null -> HtmlWebView(current.html, Modifier.fillMaxSize(), darkTheme, blockNetwork)
+            current.markdownSource != null -> HtmlWebView(MarkdownPreview.toHtml(current.markdownSource, darkTheme), Modifier.fillMaxSize(), darkTheme, blockNetwork)
+            current.bitmap != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Image(
+                    bitmap = current.bitmap.asImageBitmap(),
+                    contentDescription = "Предпросмотр $fileName",
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentScale = ContentScale.Fit
+                )
+                current.note?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            current.text != null -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (current.python && onRunPython != null) {
+                    Button(onClick = {
+                        val program = ProgramPreview(fileName, current.text)
+                        onRunPython(program)
+                    }) { Text("Запустить в окне") }
+                }
+                SelectionContainer {
+                    Text(
+                        current.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = if (current.python) FontFamily.Monospace else FontFamily.Default
+                    )
+                }
+            }
+            else -> Text(
+                current.message ?: "Предпросмотр недоступен.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /**
@@ -246,6 +350,8 @@ internal fun GeneratedFilePreviewDialog(
     var content by remember(file.id) { mutableStateOf<VisualPreviewContent?>(null) }
     var error by remember(file.id) { mutableStateOf<String?>(null) }
     var loading by remember(file.id) { mutableStateOf(true) }
+    var blockNetwork by remember(file.id) { mutableStateOf(true) }
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     LaunchedEffect(file.id) {
         loading = true
@@ -261,51 +367,23 @@ internal fun GeneratedFilePreviewDialog(
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(file.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 2, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { blockNetwork = !blockNetwork }) {
+                        Text(if (blockNetwork) "Сеть: выкл" else "Сеть: вкл")
+                    }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Закрыть окно") }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val current = content
-                    when {
-                        loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                        error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        current == null -> Text("Предпросмотр недоступен.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        current.html != null -> HtmlWebView(current.html, Modifier.fillMaxSize())
-                        current.bitmap != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Image(
-                                bitmap = current.bitmap.asImageBitmap(),
-                                contentDescription = "Предпросмотр ${file.fileName}",
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                contentScale = ContentScale.Fit
-                            )
-                            current.note?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        current.text != null -> Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (current.python && onRunPython != null) {
-                                Button(onClick = {
-                                    val program = ProgramPreview(file.fileName, current.text)
-                                    onDismiss()
-                                    onRunPython(program)
-                                }) { Text("Запустить в окне") }
-                            }
-                            SelectionContainer {
-                                Text(
-                                    current.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = if (current.python) FontFamily.Monospace else FontFamily.Default
-                                )
-                            }
-                        }
-                        else -> Text(
-                            current.message ?: "Предпросмотр недоступен.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                PreviewBody(
+                    content = content,
+                    loading = loading,
+                    error = error,
+                    fileName = file.fileName,
+                    darkTheme = darkTheme,
+                    blockNetwork = blockNetwork,
+                    onRunPython = onRunPython?.let { runner ->
+                        { program -> onDismiss(); runner(program) }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -319,6 +397,65 @@ internal fun GeneratedFilePreviewDialog(
                     }) { Text("Поделиться") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { onDismiss(); onDownload() }) { Text("Скачать") }
+                    Button(onClick = onDismiss) { Text("Закрыть") }
+                }
+            }
+        }
+    }
+}
+
+/** Visual preview window for a file from the user's workspace folder. */
+@Composable
+internal fun WorkspaceFilePreviewDialog(
+    fileName: String,
+    mimeType: String,
+    loadBytes: () -> ByteArray,
+    onDismiss: () -> Unit,
+    onOpenWithApp: () -> Unit
+) {
+    val context = LocalContext.current
+    var content by remember(fileName) { mutableStateOf<VisualPreviewContent?>(null) }
+    var error by remember(fileName) { mutableStateOf<String?>(null) }
+    var loading by remember(fileName) { mutableStateOf(true) }
+    var blockNetwork by remember(fileName) { mutableStateOf(true) }
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    LaunchedEffect(fileName) {
+        loading = true
+        error = null
+        runCatching { withContext(Dispatchers.IO) { FilePreviewLoader.loadBytes(context, fileName, mimeType, loadBytes()) } }
+            .onSuccess { content = it }
+            .onFailure { error = it.message ?: "Не удалось открыть предпросмотр" }
+        loading = false
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(fileName, style = MaterialTheme.typography.titleMedium, maxLines = 2, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { blockNetwork = !blockNetwork }) {
+                        Text(if (blockNetwork) "Сеть: выкл" else "Сеть: вкл")
+                    }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Закрыть окно") }
+                }
+                PreviewBody(
+                    content = content,
+                    loading = loading,
+                    error = error,
+                    fileName = fileName,
+                    darkTheme = darkTheme,
+                    blockNetwork = blockNetwork,
+                    onRunPython = null,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onOpenWithApp) { Text("В приложении") }
+                    Spacer(Modifier.weight(1f))
                     Button(onClick = onDismiss) { Text("Закрыть") }
                 }
             }

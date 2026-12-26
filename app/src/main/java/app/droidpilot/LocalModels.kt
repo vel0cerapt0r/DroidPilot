@@ -141,25 +141,27 @@ object HuggingFaceCatalog {
         return result.sortedWith(compareBy<Pair<ModelFileInfo, ModelCompatibility>> { it.first.sizeBytes }).take(30)
     }
 
-    /** Blocking download with manual HTTPS redirects and a size check. */
+    /** Blocking download with manual HTTPS redirects, resume of a partial file and SHA-256 check. */
     fun download(file: ModelFileInfo, destination: File, onProgress: (Long, Long) -> Unit) {
         require(file.sizeBytes in 1..MAX_MODEL_BYTES) { "Недопустимый размер файла модели" }
         destination.parentFile?.mkdirs()
         val part = File(destination.absolutePath + ".part")
         var current = downloadUrl(file.repoId, file.fileName)
-        var connection: HttpURLConnection? = null
+        var lastConnection: HttpURLConnection? = null
         try {
             var response: HttpURLConnection? = null
             for (redirect in 0..MAX_REDIRECTS) {
                 require(isAllowedDownloadUrl(current)) { "Сервер перенаправил загрузку на недопустимый адрес" }
+                val existing = if (part.exists()) part.length() else 0L
                 val candidate = (URL(current).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 20_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
                     setRequestProperty("Accept", "*/*")
+                    if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
                 }
-                connection = candidate
+                lastConnection = candidate
                 val status = candidate.responseCode
                 if (status in 300..399) {
                     val location = candidate.getHeaderField("Location")?.trim().orEmpty()
@@ -168,16 +170,25 @@ object HuggingFaceCatalog {
                     current = runCatching { URL(URL(current), location).toString() }.getOrElse { error("Некорректное перенаправление") }
                     continue
                 }
-                require(status in 200..299) { "Не удалось скачать модель (HTTP $status)" }
+                if (status == 416 && existing == file.sizeBytes) {
+                    candidate.disconnect()
+                    verifyAndFinish(file, part, destination)
+                    onProgress(file.sizeBytes, file.sizeBytes)
+                    return
+                }
+                require(status == 200 || status == 206) { "Не удалось скачать модель (HTTP $status)" }
                 response = candidate
                 break
             }
             val active = response ?: error("Слишком много перенаправлений при загрузке модели")
             val total = file.sizeBytes
+            val existing = if (part.exists()) part.length() else 0L
+            val append = active.responseCode == 206 && existing in 1 until total
             active.inputStream.use { input ->
-                part.outputStream().use { output ->
+                java.io.FileOutputStream(part, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
+                    var downloaded = if (append) existing else 0L
+                    onProgress(downloaded, total)
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
@@ -189,11 +200,36 @@ object HuggingFaceCatalog {
                     check(downloaded == total) { "Загрузка неполная: получено $downloaded байт из $total" }
                 }
             }
-            check(part.renameTo(destination)) { "Не удалось сохранить файл модели" }
+            verifyAndFinish(file, part, destination)
         } finally {
-            connection?.disconnect()
-            if (part.exists()) runCatching { part.delete() }
+            lastConnection?.disconnect()
         }
+    }
+
+    private fun verifyAndFinish(file: ModelFileInfo, part: File, destination: File) {
+        check(part.length() == file.sizeBytes) { "Загрузка неполная: ${part.length()} из ${file.sizeBytes} байт" }
+        val expected = file.sha256?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+        if (expected != null) {
+            val actual = sha256Of(part)
+            if (actual != expected) {
+                part.delete()
+                error("Файл модели повреждён: контрольная сумма не совпала. Скачайте заново.")
+            }
+        }
+        check(part.renameTo(destination)) { "Не удалось сохранить файл модели" }
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun isAllowedDownloadUrl(value: String): Boolean = runCatching {
@@ -234,30 +270,50 @@ object HuggingFaceCatalog {
     }
 }
 
+data class LocalCompletion(
+    val text: String,
+    val tokensGenerated: Int,
+    val tokensPerSecond: Float
+)
+
 object LocalModelRuntime {
     private var loaded: LlamaModel? = null
     private var loadedPath: String? = null
+    private var loadedContextSize: Int? = null
     private val stateLock = Any()
     private val generationMutex = Mutex()
 
     /** Blocking generation on a background thread. */
-    suspend fun complete(modelPath: String, systemPrompt: String, prompt: String, maxTokens: Int = 768): String =
+    suspend fun complete(
+        modelPath: String,
+        systemPrompt: String,
+        prompt: String,
+        maxTokens: Int = 512,
+        contextSize: Int = 2048
+    ): LocalCompletion =
         withContext(Dispatchers.IO) {
             generationMutex.withLock {
                 try {
-                    val cached = synchronized(stateLock) { loaded.takeIf { loadedPath == modelPath } }
+                    val cached = synchronized(stateLock) {
+                        loaded.takeIf { loadedPath == modelPath && loadedContextSize == contextSize }
+                    }
                     val model = cached ?: run {
                         releaseAll()
                         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-                        val fresh = Llama.loadModel(modelPath, LlamaConfig(contextSize = 2048, threads = threads))
+                        val fresh = Llama.loadModel(modelPath, LlamaConfig(contextSize = contextSize, threads = threads))
                         synchronized(stateLock) {
                             loaded = fresh
                             loadedPath = modelPath
+                            loadedContextSize = contextSize
                         }
                         fresh
                     }
                     val result = Llama.complete(model, prompt, systemPrompt, maxTokens)
-                    result.text.trim().ifBlank { "Модель не вернула текст." }
+                    LocalCompletion(
+                        text = result.text.trim().ifBlank { "Модель не вернула текст." },
+                        tokensGenerated = result.tokensGenerated,
+                        tokensPerSecond = result.tokensPerSecond
+                    )
                 } catch (error: OutOfMemoryError) {
                     releaseAll()
                     error("Не хватило памяти для локальной модели. Выберите файл меньше или закройте другие приложения.")
@@ -282,5 +338,6 @@ object LocalModelRuntime {
         loaded?.let { runCatching { Llama.releaseModel(it) } }
         loaded = null
         loadedPath = null
+        loadedContextSize = null
     }
 }

@@ -36,6 +36,7 @@ data class AppSettings(
     val workspaceTreeUri: String? = null,
     val reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
     val dailyTokenLimit: Int = 0,
+    val dailyCostLimitUsd: Double = 0.0,
     val theme: AppTheme = AppTheme.DARK,
     val activeProjectId: String? = null
 )
@@ -58,6 +59,7 @@ class AppSettingsStore(context: Context) {
             workspaceTreeUri = treeUri,
             reasoningLevel = ReasoningLevel.fromStored(prefs.getString("reasoning_level", null)),
             dailyTokenLimit = prefs.getInt("daily_token_limit", 0).coerceAtLeast(0),
+            dailyCostLimitUsd = prefs.getFloat("daily_cost_limit_usd", 0f).toDouble().takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
             theme = AppTheme.fromStored(prefs.getString("theme", null)),
             activeProjectId = prefs.getString("active_project_id", null)?.takeIf { it.isNotBlank() }
         )
@@ -74,6 +76,10 @@ class AppSettingsStore(context: Context) {
 
     fun setDailyTokenLimit(limit: Int) {
         prefs.edit().putInt("daily_token_limit", limit.coerceAtLeast(0)).apply()
+    }
+
+    fun setDailyCostLimitUsd(limit: Double) {
+        prefs.edit().putFloat("daily_cost_limit_usd", limit.coerceAtLeast(0.0).toFloat()).apply()
     }
 
     fun setTheme(theme: AppTheme) {

@@ -63,6 +63,24 @@ class InstructionStore(context: Context) {
         persist(list().filterNot { it.scope == InstructionScope.PROJECT && it.scopeId == id })
     }
 
+    /** Raw JSON for the full app backup. */
+    fun exportRaw(): String = JSONObject().apply {
+        put("items", JSONArray(prefs.getString("items", "[]")))
+        put("projects", JSONArray(prefs.getString("projects", "[]")))
+    }.toString()
+
+    fun importRaw(raw: String) {
+        val root = JSONObject(raw)
+        val items = root.optJSONArray("items") ?: JSONArray()
+        val projects = root.optJSONArray("projects") ?: JSONArray()
+        check(
+            prefs.edit()
+                .putString("items", items.toString())
+                .putString("projects", projects.toString())
+                .commit()
+        ) { "Не удалось сохранить инструкции" }
+    }
+
     private fun persistProjects(items: List<Project>) {
         val array = JSONArray()
         items.forEach { project ->

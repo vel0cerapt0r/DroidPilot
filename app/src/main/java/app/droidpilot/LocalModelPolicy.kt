@@ -17,7 +17,8 @@ data class ModelFileInfo(
     val repoId: String,
     val fileName: String,
     val sizeBytes: Long,
-    val quant: String
+    val quant: String,
+    val sha256: String? = null
 )
 
 data class ModelCompatibility(val compatible: Boolean, val reason: String)
@@ -100,12 +101,19 @@ object LocalModelPolicy {
             val item = runCatching { element.asJsonObject }.getOrNull() ?: return@mapNotNull null
             val name = item.get("rfilename")?.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
             if (!isGgufWeightsFile(name)) return@mapNotNull null
-            val lfsSize = item.get("lfs")?.takeIf { it.isJsonObject }?.asJsonObject
-                ?.get("size")?.takeIf { it.isJsonPrimitive }?.asLong
+            val lfs = item.get("lfs")?.takeIf { it.isJsonObject }?.asJsonObject
+            val lfsSize = lfs?.get("size")?.takeIf { it.isJsonPrimitive }?.asLong
             val size = lfsSize
                 ?: item.get("size")?.takeIf { it.isJsonPrimitive }?.asLong
                 ?: 0L
-            ModelFileInfo(repoId, name, size, detectQuant(name))
+            val sha256 = listOf("sha256", "oid")
+                .firstNotNullOfOrNull { key ->
+                    lfs?.get(key)?.takeIf { it.isJsonPrimitive }?.asString
+                        ?.removePrefix("sha256:")
+                        ?.lowercase()
+                        ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                }
+            ModelFileInfo(repoId, name, size, detectQuant(name), sha256)
         }.sortedBy { it.sizeBytes }
     }
 }

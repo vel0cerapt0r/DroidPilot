@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -29,6 +30,23 @@ class IntegrationStore(context: Context) {
         } else {
             prefs.edit().putString(KEY_PREFIX + pluginId, encrypt(clean)).apply()
         }
+    }
+
+    /** Exports saved tokens for the given plugin IDs (used by the encrypted full backup). */
+    fun exportTokens(pluginIds: List<String>): JSONObject = JSONObject().apply {
+        pluginIds.distinct().forEach { id ->
+            readToken(id)?.takeIf { it.isNotBlank() }?.let { put(id, it) }
+        }
+    }
+
+    /** Replaces all stored integration tokens with the given ones. */
+    fun importTokens(tokens: JSONObject) {
+        val editor = prefs.edit().clear()
+        tokens.keys().forEach { id ->
+            val value = tokens.optString(id).trim()
+            if (value.isNotEmpty()) editor.putString(KEY_PREFIX + id, encrypt(value))
+        }
+        check(editor.commit()) { "Не удалось сохранить токены интеграций" }
     }
 
     private fun encrypt(value: String): String {

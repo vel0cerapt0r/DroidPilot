@@ -66,4 +66,65 @@ class UsageStore(context: Context) {
         val key = "cost_" + todayKey()
         prefs.edit().putFloat(key, prefs.getFloat(key, 0f) + usd.toFloat()).apply()
     }
+
+    /** Adds token and cost totals for one provider/model label. */
+    fun addBreakdown(label: String, tokens: Long, costUsd: Double) {
+        if (label.isBlank() || (tokens <= 0L && costUsd <= 0.0)) return
+        val root = runCatching { org.json.JSONObject(prefs.getString("breakdown", "{}") ?: "{}") }
+            .getOrDefault(org.json.JSONObject())
+        val item = root.optJSONObject(label) ?: org.json.JSONObject()
+        item.put("tokens", item.optLong("tokens", 0L) + tokens.coerceAtLeast(0L))
+        item.put("cost", item.optDouble("cost", 0.0).takeIf { it.isFinite() }?.plus(costUsd.coerceAtLeast(0.0)) ?: costUsd)
+        root.put(label, item)
+        prefs.edit().putString("breakdown", root.toString()).apply()
+    }
+
+    fun breakdown(): List<Triple<String, Long, Double>> = runCatching {
+        val root = org.json.JSONObject(prefs.getString("breakdown", "{}") ?: "{}")
+        root.keys().asSequence().mapNotNull { label ->
+            val item = root.optJSONObject(label) ?: return@mapNotNull null
+            Triple(label, item.optLong("tokens", 0L), item.optDouble("cost", 0.0).takeIf { it.isFinite() } ?: 0.0)
+        }.sortedByDescending { it.second + (it.third * 1_000_000).toLong() }.toList()
+    }.getOrDefault(emptyList())
+
+    /** Per-day totals for the last [days] days, newest first. */
+    fun history(days: Int = 14): List<DailyUsage> =
+        (0 until days.coerceIn(1, 90)).map { offset ->
+            val date = LocalDate.now().minusDays(offset.toLong())
+            val key = date.toString()
+            DailyUsage(
+                date = key,
+                tokens = prefs.getLong("tokens_$key", 0L),
+                costUsd = prefs.getFloat("cost_$key", 0f).toDouble()
+            )
+        }
+
+    fun exportRaw(): String = org.json.JSONObject().apply {
+        prefs.all.forEach { (key, value) ->
+            when (value) {
+                is Long -> put(key, value)
+                is Int -> put(key, value.toLong())
+                is Float -> put(key, value.toDouble())
+                is String -> put(key, value)
+                is Boolean -> put(key, value)
+            }
+        }
+    }.toString()
+
+    fun importRaw(raw: String) {
+        val root = org.json.JSONObject(raw)
+        val editor = prefs.edit().clear()
+        root.keys().forEach { key ->
+            when (val value = root.opt(key)) {
+                is Long -> editor.putLong(key, value)
+                is Int -> editor.putLong(key, value.toLong())
+                is Double -> editor.putFloat(key, value.toFloat())
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+            }
+        }
+        check(editor.commit()) { "Не удалось сохранить историю расходов" }
+    }
 }
+
+data class DailyUsage(val date: String, val tokens: Long, val costUsd: Double)

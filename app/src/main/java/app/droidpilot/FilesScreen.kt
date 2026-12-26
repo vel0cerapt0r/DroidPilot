@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +56,12 @@ fun FilesScreen(modifier: Modifier = Modifier) {
     var items by remember { mutableStateOf(emptyList<WorkspaceItem>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<WorkspaceItem?>(null) }
+    var search by remember { mutableStateOf("") }
+    var newFolderName by remember { mutableStateOf("") }
+    var showNewFolder by remember { mutableStateOf(false) }
+    var pendingRename by remember { mutableStateOf<WorkspaceItem?>(null) }
+    var renameName by remember { mutableStateOf("") }
+    var previewItem by remember { mutableStateOf<WorkspaceItem?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -104,7 +113,20 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                     Button(onClick = { folderPicker.launch(AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)) }) {
                         Text(if (hasFolder) "Сменить папку" else "Выбрать папку")
                     }
+                    OutlinedButton(onClick = { newFolderName = ""; showNewFolder = true }, enabled = hasFolder) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = null)
+                        Text("Папка")
+                    }
                     IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
+                }
+                if (hasFolder) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = { Text("Поиск по имени файла") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 if (hasFolder) {
                     if (path.isNotEmpty()) {
@@ -134,8 +156,12 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items.forEach { item ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val visibleItems = if (search.isBlank()) items else items.filter { it.name.contains(search.trim(), ignoreCase = true) }
+                    if (items.isNotEmpty() && visibleItems.isEmpty()) {
+                        Text("Ничего не найдено по запросу «${search.trim()}».", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    visibleItems.forEach { item ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.name, style = MaterialTheme.typography.bodyMedium)
                                 Text(
@@ -150,10 +176,14 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                                     refresh()
                                 }) { Text("Открыть") }
                             } else {
+                                TextButton(onClick = { previewItem = item }) { Text("Просмотр") }
                                 TextButton(onClick = {
                                     runCatching { workspaceStore.open(item.uri, item.mimeType) }
                                         .onFailure { status = it.message ?: "Не удалось открыть файл" }
                                 }) { Text("Открыть") }
+                            }
+                            IconButton(onClick = { pendingRename = item; renameName = item.name }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Переименовать ${item.name}")
                             }
                             IconButton(onClick = { pendingDelete = item }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Удалить ${item.name}")
@@ -164,6 +194,83 @@ fun FilesScreen(modifier: Modifier = Modifier) {
             }
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+    }
+
+    if (showNewFolder) {
+        AlertDialog(
+            onDismissRequest = { showNewFolder = false },
+            title = { Text("Новая папка") },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text("Имя папки") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = newFolderName.isNotBlank(), onClick = {
+                    val currentFolderUri = path.lastOrNull()?.second
+                    val name = newFolderName
+                    showNewFolder = false
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { WorkspaceStore(context).createFolder(currentFolderUri, name) }
+                        }
+                        result.onSuccess { status = "Папка создана: $it" }
+                            .onFailure { status = "Не удалось создать папку: ${it.message}" }
+                        refresh()
+                    }
+                }) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showNewFolder = false }) { Text("Отмена") } }
+        )
+    }
+
+    pendingRename?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingRename = null },
+            title = { Text("Переименовать") },
+            text = {
+                OutlinedTextField(
+                    value = renameName,
+                    onValueChange = { renameName = it },
+                    label = { Text("Новое имя") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = renameName.isNotBlank(), onClick = {
+                    val target = item
+                    val name = renameName
+                    pendingRename = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { WorkspaceStore(context).rename(target.uri, name) }
+                        }
+                        result.onSuccess { status = "Переименовано: $it" }
+                            .onFailure { status = "Не удалось переименовать: ${it.message}" }
+                        refresh()
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRename = null }) { Text("Отмена") } }
+        )
+    }
+
+    previewItem?.let { item ->
+        WorkspaceFilePreviewDialog(
+            fileName = item.name,
+            mimeType = item.mimeType,
+            loadBytes = { WorkspaceStore(context).readBytes(item.uri) },
+            onDismiss = { previewItem = null },
+            onOpenWithApp = {
+                runCatching { workspaceStore.open(item.uri, item.mimeType) }
+                    .onFailure { status = it.message ?: "Не удалось открыть файл" }
+            }
+        )
     }
 
     pendingDelete?.let { item ->

@@ -150,6 +150,20 @@ class GeneratedFileStore(context: Context) {
         )
     }
 
+    /** Number of stored generated files and their total size in bytes. */
+    fun stats(): Pair<Int, Long> {
+        val files = directory.listFiles { file -> file.isFile && file.extension == "bin" }.orEmpty()
+        return files.size to files.sumOf { it.length() }
+    }
+
+    /** Removes all generated files and temporary preview files. Returns how many files were removed. */
+    fun clearAll(): Int {
+        val files = directory.listFiles { file -> file.isFile && (file.extension == "bin" || file.extension == "tmp") }.orEmpty()
+        var removed = 0
+        files.forEach { if (it.delete()) removed++ }
+        return removed
+    }
+
     private fun validateRef(file: GeneratedFileRef) {
         require(file.id.matches(Regex("[A-Za-z0-9-]{36}"))) { "Invalid generated file ID" }
         GeneratedFilePolicy.validateName(file.fileName)

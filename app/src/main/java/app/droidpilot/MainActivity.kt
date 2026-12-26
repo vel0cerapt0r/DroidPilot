@@ -2,7 +2,9 @@ package app.droidpilot
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +13,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -28,7 +33,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Section(val title: String) {
     CHAT("Чат"), DEVICE("Управление телефоном"), FILES("Файлы"),
-    LOCAL_MODELS("Локальные модели"),
+    LOCAL_MODELS("Локальные модели"), SANDBOX("Песочница Python"),
     PLUGINS("Плагины"), INSTRUCTIONS("Инструкции"), SETTINGS("Модели и API"),
     PHONE_SETTINGS("Настройки управления"), APP_SETTINGS("Настройки приложения")
 }
@@ -48,6 +53,65 @@ private fun DroidPilotApp() {
     val context = LocalContext.current
     var theme by remember { mutableStateOf(AppSettingsStore(context).read().theme) }
     var newChatRequest by remember { mutableIntStateOf(0) }
+    val appLockStore = remember(context) { AppLockStore(context) }
+    var locked by remember { mutableStateOf(appLockStore.isEnabled()) }
+    var stoppedAt by remember { mutableLongStateOf(0L) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, locked) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                // Lock the app again only after it stayed in the background for more than a minute,
+                // so returning from the camera or a file picker does not ask for the PIN.
+                Lifecycle.Event.ON_STOP -> stoppedAt = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> if (appLockStore.isEnabled() && stoppedAt > 0L && System.currentTimeMillis() - stoppedAt > 60_000L) locked = true
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    var historyExportData by remember { mutableStateOf<String?>(null) }
+    var showClearHistory by remember { mutableStateOf(false) }
+    val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val data = historyExportData
+        historyExportData = null
+        if (uri != null && data != null) {
+            drawerScope.launch {
+                val written = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
+                            ?: error("Не удалось открыть файл для записи")
+                    }.isSuccess
+                }
+                historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+            }
+        }
+    }
+    val historyImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            drawerScope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 20_000_000) { "Файл истории слишком большой" }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray().toString(Charsets.UTF_8)
+                        } ?: error("Не удалось прочитать файл")
+                        ChatHistoryStore(context).importAll(text)
+                    }
+                }
+                historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+            }
+        }
+    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     LaunchedEffect(drawerState.currentValue) {
@@ -61,6 +125,10 @@ private fun DroidPilotApp() {
     val colors = if (useDark) darkColors() else lightColors()
 
     MaterialTheme(colorScheme = colors) {
+        if (locked) {
+            AppLockScreen(onUnlock = { locked = false })
+            return@MaterialTheme
+        }
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = true,
@@ -97,7 +165,21 @@ private fun DroidPilotApp() {
                             icon = { Icon(Icons.Default.Add, contentDescription = null) },
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                         )
-                        Text("ИСТОРИЯ", Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 12.dp, bottom = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("ИСТОРИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            IconButton(onClick = {
+                                drawerScope.launch {
+                                    val data = withContext(Dispatchers.IO) { ChatHistoryStore(context).exportAll() }
+                                    historyExportData = data
+                                    historyExportLauncher.launch("droidpilot-chats.json")
+                                }
+                            }, enabled = historyItems.isNotEmpty()) { Icon(Icons.Default.Download, contentDescription = "Экспортировать историю чатов") }
+                            IconButton(onClick = { historyImportLauncher.launch(arrayOf("application/json", "text/*")) }) {
+                                Icon(Icons.Default.Upload, contentDescription = "Импортировать историю чатов")
+                            }
+                            IconButton(onClick = { showClearHistory = true }, enabled = historyItems.isNotEmpty()) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Удалить старые чаты") }
+                        }
                         OutlinedTextField(
                             value = historySearch,
                             onValueChange = { historySearch = it },
@@ -123,7 +205,7 @@ private fun DroidPilotApp() {
                                         label = {
                                             Column {
                                                 Text(item.title.ifBlank { "Новый чат" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-                                                Text("${item.messages.size} сообщений", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text((if (item.pinned) "Закреплён · " else "") + "${item.messages.size} сообщений", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         },
                                         selected = selectedConversationId == item.id,
@@ -135,6 +217,18 @@ private fun DroidPilotApp() {
                                         icon = { Icon(Icons.Default.History, contentDescription = null) },
                                         modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(onClick = {
+                                        drawerScope.launch {
+                                            withContext(Dispatchers.IO) { runCatching { ChatHistoryStore(context).setPinned(item.id, !item.pinned) } }
+                                            historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+                                        }
+                                    }) {
+                                        Icon(
+                                            Icons.Default.PushPin,
+                                            contentDescription = if (item.pinned) "Открепить чат" else "Закрепить чат",
+                                            tint = if (item.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     IconButton(onClick = { pendingRenameConversation = item; renameText = item.title }) {
                                         Icon(Icons.Default.Edit, contentDescription = "Переименовать чат")
                                     }
@@ -150,6 +244,7 @@ private fun DroidPilotApp() {
                             Section.DEVICE to Icons.Default.PhoneAndroid,
                             Section.FILES to Icons.Default.Folder,
                             Section.LOCAL_MODELS to Icons.Default.Memory,
+                            Section.SANDBOX to Icons.Default.Code,
                             Section.PLUGINS to Icons.Default.Extension,
                             Section.INSTRUCTIONS to Icons.Default.Description,
                             Section.SETTINGS to Icons.Default.Tune,
@@ -202,6 +297,7 @@ private fun DroidPilotApp() {
                     Section.DEVICE -> PhoneScreen(onOpenSettings = { section = Section.PHONE_SETTINGS }, modifier = Modifier.padding(padding))
                     Section.FILES -> FilesScreen(Modifier.padding(padding))
                     Section.LOCAL_MODELS -> LocalModelsScreen(Modifier.padding(padding))
+                    Section.SANDBOX -> SandboxScreen(Modifier.padding(padding))
                     Section.PLUGINS -> PluginScreen(Modifier.padding(padding))
                     Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                     Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
@@ -229,6 +325,23 @@ private fun DroidPilotApp() {
                     }) { Text("Удалить") }
                 },
                 dismissButton = { TextButton(onClick = { pendingDeleteConversation = null }) { Text("Отмена") } }
+            )
+        }
+        if (showClearHistory) {
+            AlertDialog(
+                onDismissRequest = { showClearHistory = false },
+                title = { Text("Удалить старые чаты?") },
+                text = { Text("Будут удалены чаты, которые не обновлялись более 30 дней. Закреплённые чаты тоже учитываются.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showClearHistory = false
+                        drawerScope.launch {
+                            withContext(Dispatchers.IO) { runCatching { ChatHistoryStore(context).clearOlderThan(30) } }
+                            historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+                        }
+                    }) { Text("Удалить") }
+                },
+                dismissButton = { TextButton(onClick = { showClearHistory = false }) { Text("Отмена") } }
             )
         }
         pendingRenameConversation?.let { item ->
