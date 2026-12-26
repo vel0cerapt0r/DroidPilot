@@ -75,14 +75,13 @@ private fun DroidPilotApp() {
     val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             scope.launch {
-                val data = withContext(Dispatchers.IO) { ChatHistoryStore(context).exportAll() }
                 withContext(Dispatchers.IO) {
+                    val data = ChatHistoryStore(context).exportAll()
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
                             ?: error("Не удалось открыть файл для записи")
                     }
                 }
-                historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
             }
         }
     }
