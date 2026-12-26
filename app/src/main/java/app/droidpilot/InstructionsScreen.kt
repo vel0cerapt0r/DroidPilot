@@ -142,7 +142,7 @@ fun InstructionsScreen(modifier: Modifier = Modifier) {
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-        val editingPluginInstruction = editingId?.let { id -> instructions.firstOrNull { it.id == id }?.scope == InstructionScope.PLUGIN }
+        val editingPluginInstruction = editingId?.let { id -> instructions.firstOrNull { it.id == id }?.scope == InstructionScope.PLUGIN } == true
         if (!editingPluginInstruction) {
             Text("Где действует правило", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {

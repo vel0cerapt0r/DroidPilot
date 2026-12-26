@@ -1077,7 +1077,6 @@ fun ChatScreen(
 
     phoneConfirmation.value?.let { request ->
         AlertDialog(
-        AlertDialog(
             onDismissRequest = {
                 request.result.complete(false)
                 phoneConfirmation.value = null

@@ -120,7 +120,7 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                             Column(Modifier.weight(1f)) {
                                 Text("Путь", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    listOf(folderName ?: "Папка") + path.map { it.first },
+                                    (listOf(folderName ?: "Папка") + path.map { it.first }).joinToString(" / "),
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 2
                                 )
