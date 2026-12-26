@@ -1,5 +1,6 @@
 package app.droidpilot
 
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -53,11 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -129,7 +132,7 @@ fun ChatScreen(
     }
     var input by remember { mutableStateOf("") }
     val pendingAttachments = remember { mutableStateListOf<ChatAttachment>() }
-    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    fun addAttachmentUris(uris: List<Uri>) {
         if (uris.isNotEmpty()) {
             scope.launch {
                 uris.forEach { uri ->
@@ -189,6 +192,65 @@ fun ChatScreen(
                     }
                 }
             }
+        }
+    }
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        addAttachmentUris(uris.toList())
+    }
+    var pendingCameraCapture by remember { mutableStateOf<Pair<Uri, File>?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val capture = pendingCameraCapture
+        pendingCameraCapture = null
+        if (capture != null) {
+            if (success && capture.second.length() > 0) {
+                addAttachmentUris(listOf(capture.first))
+            } else {
+                capture.second.delete()
+                if (!success) status = "Съёмка отменена"
+            }
+        }
+    }
+    fun capturePhoto() {
+        runCatching {
+            val directory = File(context.cacheDir, "camera_capture").apply { mkdirs() }
+            val file = File(directory, "photo-${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraCapture = uri to file
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraCapture = null
+            status = "Не удалось открыть камеру: ${it.message ?: "ошибка"}"
+        }
+    }
+    fun clipboardImageUris(): List<Uri> {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return emptyList()
+        val clip = manager.primaryClip ?: return emptyList()
+        val found = mutableListOf<Uri>()
+        for (index in 0 until clip.itemCount) {
+            val item = clip.getItemAt(index)
+            val fromIntent = item.intent?.let { intent ->
+                intent.data
+                    ?: intent.clipData?.let { data -> if (data.itemCount > 0) data.getItemAt(0).uri else null }
+                    ?: run {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    }
+            }
+            val uri = item.uri ?: fromIntent ?: continue
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            if (mime == null || mime.startsWith("image/")) found.add(uri)
+        }
+        return found.distinct()
+    }
+    fun pasteClipboardImage() {
+        val uris = runCatching { clipboardImageUris() }.getOrElse {
+            status = "Не удалось прочитать буфер обмена: ${it.message ?: "ошибка"}"
+            emptyList()
+        }
+        if (uris.isEmpty()) {
+            status = "В буфере обмена нет изображения. Скопируйте картинку и повторите."
+        } else {
+            addAttachmentUris(uris)
         }
     }
     var isSending by remember { mutableStateOf(false) }
@@ -1019,6 +1081,14 @@ fun ChatScreen(
                                 DropdownMenuItem(
                                     text = { Text("Фото и изображения") },
                                     onClick = { attachmentMenuExpanded = false; attachmentPicker.launch(arrayOf("image/*")) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Сфотографировать") },
+                                    onClick = { attachmentMenuExpanded = false; capturePhoto() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Вставить картинку из буфера") },
+                                    onClick = { attachmentMenuExpanded = false; pasteClipboardImage() }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Документы и файлы") },
