@@ -71,13 +71,11 @@ private fun DroidPilotApp() {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var historyExportData by remember { mutableStateOf<String?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
     val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val data = historyExportData
-        historyExportData = null
-        if (uri != null && data != null) {
+        if (uri != null) {
             scope.launch {
+                val data = withContext(Dispatchers.IO) { ChatHistoryStore(context).exportAll() }
                 withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
@@ -168,13 +166,7 @@ private fun DroidPilotApp() {
                         )
                         Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 12.dp, bottom = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("ИСТОРИЯ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                            IconButton(onClick = {
-                                drawerScope.launch {
-                                    val data = withContext(Dispatchers.IO) { ChatHistoryStore(context).exportAll() }
-                                    historyExportData = data
-                                    historyExportLauncher.launch("droidpilot-chats.json")
-                                }
-                            }, enabled = historyItems.isNotEmpty()) { Icon(Icons.Default.Download, contentDescription = "Экспортировать историю чатов") }
+                            IconButton(onClick = { historyExportLauncher.launch("droidpilot-chats.json") }, enabled = historyItems.isNotEmpty()) { Icon(Icons.Default.Download, contentDescription = "Экспортировать историю чатов") }
                             IconButton(onClick = { historyImportLauncher.launch(arrayOf("application/json", "text/*")) }) {
                                 Icon(Icons.Default.Upload, contentDescription = "Импортировать историю чатов")
                             }
