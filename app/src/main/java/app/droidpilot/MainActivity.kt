@@ -53,6 +53,7 @@ private fun DroidPilotApp() {
     val context = LocalContext.current
     var theme by remember { mutableStateOf(AppSettingsStore(context).read().theme) }
     var newChatRequest by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val appLockStore = remember(context) { AppLockStore(context) }
     var locked by remember { mutableStateOf(appLockStore.isEnabled()) }
     var stoppedAt by remember { mutableLongStateOf(0L) }
@@ -76,12 +77,12 @@ private fun DroidPilotApp() {
         val data = historyExportData
         historyExportData = null
         if (uri != null && data != null) {
-            drawerScope.launch {
-                val written = withContext(Dispatchers.IO) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
                             ?: error("Не удалось открыть файл для записи")
-                    }.isSuccess
+                    }
                 }
                 historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
             }
@@ -89,7 +90,7 @@ private fun DroidPilotApp() {
     }
     val historyImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            drawerScope.launch {
+            scope.launch {
                 withContext(Dispatchers.IO) {
                     runCatching {
                         val text = context.contentResolver.openInputStream(uri)?.use { stream ->

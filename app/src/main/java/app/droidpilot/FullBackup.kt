@@ -95,7 +95,7 @@ object FullBackupManager {
         val extra = JsonObject().apply {
             addProperty("instructions", InstructionStore(context).exportRaw())
             addProperty("plugins", PluginStore(context).exportRaw())
-            add("tokens", IntegrationStore(context).exportTokens(tokenIds))
+            addProperty("tokens", IntegrationStore(context).exportTokens(tokenIds).toString())
             add("appSettings", JsonObject().apply {
                 addProperty("reasoningLevel", appSettings.reasoningLevel.name)
                 addProperty("dailyTokenLimit", appSettings.dailyTokenLimit)
@@ -127,7 +127,7 @@ object FullBackupManager {
         // Validate the extra data keys before changing anything on the device.
         val instructions = extra.get("instructions")?.asString
         val plugins = extra.get("plugins")?.asString
-        val tokens = extra.get("tokens")?.takeIf { it.isJsonObject }?.asJsonObject
+        val tokens = extra.get("tokens")?.takeIf { it.isJsonPrimitive }?.asString
         val conversations = extra.get("conversations")?.takeIf { it.isJsonArray }?.asJsonArray?.map { it.asString }
         val appSettings = extra.get("appSettings")?.takeIf { it.isJsonObject }?.asJsonObject
         val phoneControl = extra.get("phoneControl")?.takeIf { it.isJsonObject }?.asJsonObject
@@ -135,7 +135,7 @@ object FullBackupManager {
         ProviderStore(context).importBackup(providerBackup, password)
         instructions?.let { InstructionStore(context).importRaw(it) }
         plugins?.let { PluginStore(context).importRaw(it) }
-        tokens?.let { IntegrationStore(context).importTokens(it) }
+        tokens?.let { IntegrationStore(context).importTokens(org.json.JSONObject(it)) }
         conversations?.let { ChatHistoryStore(context).importConversations(it) }
         appSettings?.let { applyAppSettings(context, it) }
         phoneControl?.let { applyPhoneControl(context, it) }
