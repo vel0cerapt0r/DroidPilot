@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -47,15 +48,18 @@ fun FilesScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var folderName by remember { mutableStateOf<String?>(null) }
     var hasFolder by remember { mutableStateOf(false) }
+    // Breadcrumbs from the workspace root to the open subfolder; empty means the root itself.
+    var path by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var items by remember { mutableStateOf(emptyList<WorkspaceItem>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<WorkspaceItem?>(null) }
 
     fun refresh() {
         scope.launch {
+            val currentUri = path.lastOrNull()?.second
             val (folder, list) = withContext(Dispatchers.IO) {
                 val store = WorkspaceStore(context)
-                store.rootName() to store.list()
+                store.rootName() to store.list(currentUri)
             }
             folderName = folder
             hasFolder = AppSettingsStore(context).read().workspaceTreeUri != null
@@ -71,6 +75,7 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
                 settingsStore.setWorkspaceTreeUri(uri.toString())
+                path = emptyList()
                 status = "Рабочая папка выбрана."
                 refresh()
             }.onFailure { status = "Не удалось сохранить доступ к папке: ${it.message}" }
@@ -85,7 +90,7 @@ fun FilesScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Файлы", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "DroidPilot видит только папку, которую вы выбрали. Здесь можно открыть или удалить файл; созданные ИИ файлы сохраняются сюда автоматически.",
+            "DroidPilot видит только папку, которую вы выбрали. Здесь можно открыть или удалить файл, а также перейти во вложенные папки; созданные ИИ файлы сохраняются в корень рабочей папки.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -95,18 +100,42 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                     if (hasFolder) "Рабочая папка: ${folderName ?: "без названия"}" else "Рабочая папка не выбрана",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = { folderPicker.launch(AppSettingsStore(context).read().workspaceTreeUri?.let(Uri::parse)) }) {
                         Text(if (hasFolder) "Сменить папку" else "Выбрать папку")
                     }
                     IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
                 }
                 if (hasFolder) {
+                    if (path.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(onClick = {
+                                path = path.dropLast(1)
+                                refresh()
+                            }) { Text("Назад") }
+                            Column(Modifier.weight(1f)) {
+                                Text("Путь", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    listOf(folderName ?: "Папка") + path.map { it.first },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
                     if (items.isEmpty()) {
-                        Text("В папке нет файлов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (path.isEmpty()) "В папке нет файлов." else "В папке нет файлов.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     items.forEach { item ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.name, style = MaterialTheme.typography.bodyMedium)
                                 Text(
@@ -115,7 +144,12 @@ fun FilesScreen(modifier: Modifier = Modifier) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (!item.isDirectory) {
+                            if (item.isDirectory) {
+                                TextButton(onClick = {
+                                    path = path + (item.name to item.uri)
+                                    refresh()
+                                }) { Text("Открыть") }
+                            } else {
                                 TextButton(onClick = {
                                     runCatching { workspaceStore.open(item.uri, item.mimeType) }
                                         .onFailure { status = it.message ?: "Не удалось открыть файл" }

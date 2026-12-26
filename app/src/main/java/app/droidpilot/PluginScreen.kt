@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ fun PluginScreen(modifier: Modifier = Modifier) {
     var instruction by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var exportJson by remember { mutableStateOf<String?>(null) }
+    var pendingEnable by remember { mutableStateOf<PluginManifest?>(null) }
     var packageUrl by remember { mutableStateOf("") }
     var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -167,8 +169,12 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
-                                store.setEnabled(plugin.id, !plugin.enabled)
-                                plugins = store.list()
+                                if (!plugin.enabled && plugin.requestedPermissions.isNotEmpty()) {
+                                    pendingEnable = plugin
+                                } else {
+                                    store.setEnabled(plugin.id, !plugin.enabled)
+                                    plugins = store.list()
+                                }
                             }) { Text(if (plugin.enabled) "Отключить" else "Включить") }
                             TextButton(onClick = {
                                 val pluginInstruction = instructionStore.list().firstOrNull {
@@ -233,5 +239,46 @@ fun PluginScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth()
         ) { Text("Создать плагин") }
         Text("Встроенные интеграции добавляются выключенными. Доступ к данным устройства и внешним сервисам будет запрашиваться отдельно; исполняемый сторонний код не запускается.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    pendingEnable?.let { plugin ->
+        AlertDialog(
+            onDismissRequest = { pendingEnable = null },
+            title = { Text("Разрешить возможности?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Плагин «${plugin.name}» запрашивает доступ:")
+                    Text(
+                        plugin.requestedPermissions.joinToString(", ") { permission ->
+                            when (permission) {
+                                PluginPermission.NETWORK -> "сеть"
+                                PluginPermission.FILES -> "файлы"
+                                PluginPermission.SCREEN_READ -> "чтение экрана"
+                                PluginPermission.DEVICE_CONTROL -> "управление устройством"
+                                PluginPermission.CALENDAR_READ -> "чтение календаря"
+                                PluginPermission.CALENDAR_WRITE -> "изменение календаря"
+                                PluginPermission.CONTACTS_READ -> "чтение контактов"
+                                PluginPermission.CONTACTS_WRITE -> "изменение контактов"
+                                PluginPermission.CODE_EXECUTION -> "выполнение кода"
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text("Включайте только доверенные плагины. Отдельные системные подтверждения Android всё равно сохранятся.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = pendingEnable
+                    pendingEnable = null
+                    if (target != null) {
+                        store.setEnabled(target.id, true)
+                        plugins = store.list()
+                        status = "Плагин «${target.name}» включён. Возможности: " + target.requestedPermissions.joinToString { it.name }
+                    }
+                }) { Text("Разрешить и включить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingEnable = null }) { Text("Отмена") } }
+        )
     }
 }

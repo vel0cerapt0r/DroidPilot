@@ -23,17 +23,22 @@ class WorkspaceStore(private val context: Context) {
 
     fun rootName(): String? = root()?.name
 
-    fun list(): List<WorkspaceItem> = root()?.listFiles().orEmpty()
-        .map { file ->
-            WorkspaceItem(
-                uri = file.uri.toString(),
-                name = file.name ?: "Без имени",
-                mimeType = file.type ?: if (file.isDirectory) "vnd.android.document/directory" else "application/octet-stream",
-                sizeBytes = file.length(),
-                isDirectory = file.isDirectory
-            )
-        }
-        .sortedWith(compareBy<WorkspaceItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
+    /** Lists the root folder, or the subfolder with [directoryUri] when given. */
+    fun list(directoryUri: String? = null): List<WorkspaceItem> {
+        val directory = if (directoryUri == null) root()
+        else DocumentFile.fromSingleUri(context, Uri.parse(directoryUri))
+        return directory?.listFiles().orEmpty()
+            .map { file ->
+                WorkspaceItem(
+                    uri = file.uri.toString(),
+                    name = file.name ?: "Без имени",
+                    mimeType = file.type ?: if (file.isDirectory) "vnd.android.document/directory" else "application/octet-stream",
+                    sizeBytes = file.length(),
+                    isDirectory = file.isDirectory
+                )
+            }
+            .sortedWith(compareBy<WorkspaceItem> { !it.isDirectory }.thenBy { it.name.lowercase() })
+    }
 
     fun saveGeneratedFile(file: GeneratedFileRef, bytes: ByteArray): String? {
         val directory = root() ?: return null
@@ -51,19 +56,22 @@ class WorkspaceStore(private val context: Context) {
     }
 
     fun delete(itemUri: String): Boolean {
-        val parent = root() ?: return false
-        val target = parent.listFiles().firstOrNull { it.uri.toString() == itemUri } ?: return false
+        val target = node(itemUri) ?: return false
         return target.delete()
     }
 
     fun open(itemUri: String, mimeType: String) {
-        val parent = root() ?: error("Рабочая папка не выбрана")
-        val target = parent.listFiles().firstOrNull { it.uri.toString() == itemUri }
-            ?: error("Файл больше не находится в рабочей папке")
-        require(!target.isDirectory) { "Открытие папок из DroidPilot пока не поддерживается" }
+        val target = node(itemUri) ?: error("Файл больше не находится в рабочей папке")
+        require(!target.isDirectory) { "Папку можно открыть в DroidPilot, кнопкой на её строке" }
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(target.uri, mimeType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(Intent.createChooser(intent, "Открыть файл").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun node(uri: String): DocumentFile? {
+        val rootUri = settings.read().workspaceTreeUri
+        if (rootUri == uri) return root()
+        return DocumentFile.fromSingleUri(context, Uri.parse(uri))
     }
 }

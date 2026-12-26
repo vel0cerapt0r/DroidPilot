@@ -21,15 +21,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AppSettingsScreen(modifier: Modifier = Modifier) {
+fun AppSettingsScreen(modifier: Modifier = Modifier, onThemeChanged: (AppTheme) -> Unit = {}) {
     val context = LocalContext.current
     val settingsStore = remember(context) { AppSettingsStore(context) }
     val workspaceStore = remember(context) { WorkspaceStore(context) }
+    val usageStore = remember(context) { UsageStore(context) }
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(settingsStore.read()) }
     var items by remember { mutableStateOf(emptyList<WorkspaceItem>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<WorkspaceItem?>(null) }
+    var limitText by remember { mutableStateOf(settings.dailyTokenLimit.toString()) }
+    var todayTokens by remember { mutableStateOf(usageStore.todayTokens()) }
 
     fun refresh() {
         scope.launch {
@@ -145,6 +148,49 @@ fun AppSettingsScreen(modifier: Modifier = Modifier) {
                         }
                     }
                 }
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Оформление", style = MaterialTheme.typography.titleLarge)
+                AppTheme.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RadioButton(
+                            selected = settings.theme == option,
+                            onClick = {
+                                settingsStore.setTheme(option)
+                                settings = settings.copy(theme = option)
+                                onThemeChanged(option)
+                            }
+                        )
+                        Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Расход токенов", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Сегодня израсходовано примерно $todayTokens токенов. 0 — без лимита. Токены считаются по длине текста приблизительно.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = limitText,
+                    onValueChange = { value -> if (value.all { it.isDigit() } && value.length <= 9) limitText = value },
+                    label = { Text("Дневной лимит токенов (0 — без лимита)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = {
+                    val limit = limitText.toIntOrNull() ?: 0
+                    settingsStore.setDailyTokenLimit(limit)
+                    settings = settings.copy(dailyTokenLimit = limit)
+                    todayTokens = usageStore.todayTokens()
+                    status = "Дневной лимит сохранён."
+                }) { Text("Сохранить лимит") }
             }
         }
         status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }

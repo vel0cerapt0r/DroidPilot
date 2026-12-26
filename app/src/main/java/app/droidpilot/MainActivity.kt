@@ -46,29 +46,19 @@ private fun DroidPilotApp() {
     var deletedConversationId by remember { mutableStateOf<String?>(null) }
     var deletedRequest by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    var theme by remember { mutableStateOf(AppSettingsStore(context).read().theme) }
     var newChatRequest by remember { mutableIntStateOf(0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     LaunchedEffect(drawerState.currentValue) {
         if (drawerState.isOpen) historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
     }
-    val colors = darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFF80CBC4),
-        onPrimary = androidx.compose.ui.graphics.Color(0xFF062B2A),
-        primaryContainer = androidx.compose.ui.graphics.Color(0xFF174B4A),
-        onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFB8F2E9),
-        secondary = androidx.compose.ui.graphics.Color(0xFFB39DDB),
-        onSecondary = androidx.compose.ui.graphics.Color(0xFF251A3B),
-        secondaryContainer = androidx.compose.ui.graphics.Color(0xFF40345C),
-        onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFE6D9FF),
-        tertiary = androidx.compose.ui.graphics.Color(0xFFFFCC80),
-        background = androidx.compose.ui.graphics.Color(0xFF101820),
-        surface = androidx.compose.ui.graphics.Color(0xFF17232D),
-        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF243440),
-        onSurface = androidx.compose.ui.graphics.Color(0xFFE5EEF2),
-        onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB1C2CB),
-        outline = androidx.compose.ui.graphics.Color(0xFF536A76)
-    )
+    val useDark = when (theme) {
+        AppTheme.DARK -> true
+        AppTheme.LIGHT -> false
+        AppTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+    val colors = if (useDark) darkColors() else lightColors()
 
     MaterialTheme(colorScheme = colors) {
         ModalNavigationDrawer(
@@ -174,7 +164,7 @@ private fun DroidPilotApp() {
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )
                         }
-                        Text("DroidPilot · ранняя версия", Modifier.padding(20.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("DroidPilot · ранняя версия · v${BuildConfig.VERSION_NAME}", Modifier.padding(20.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -216,7 +206,7 @@ private fun DroidPilotApp() {
                     Section.INSTRUCTIONS -> InstructionsScreen(Modifier.padding(padding))
                     Section.SETTINGS -> ProviderScreen(Modifier.padding(padding))
                     Section.PHONE_SETTINGS -> PhoneControlSettingsScreen(Modifier.padding(padding))
-                    Section.APP_SETTINGS -> AppSettingsScreen(Modifier.padding(padding))
+                    Section.APP_SETTINGS -> AppSettingsScreen(Modifier.padding(padding), onThemeChanged = { theme = it })
                 }
             }
         }
@@ -269,6 +259,42 @@ private fun DroidPilotApp() {
         }
     }
 }
+
+private fun darkColors() = darkColorScheme(
+    primary = androidx.compose.ui.graphics.Color(0xFF80CBC4),
+    onPrimary = androidx.compose.ui.graphics.Color(0xFF062B2A),
+    primaryContainer = androidx.compose.ui.graphics.Color(0xFF174B4A),
+    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFB8F2E9),
+    secondary = androidx.compose.ui.graphics.Color(0xFFB39DDB),
+    onSecondary = androidx.compose.ui.graphics.Color(0xFF251A3B),
+    secondaryContainer = androidx.compose.ui.graphics.Color(0xFF40345C),
+    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFE6D9FF),
+    tertiary = androidx.compose.ui.graphics.Color(0xFFFFCC80),
+    background = androidx.compose.ui.graphics.Color(0xFF101820),
+    surface = androidx.compose.ui.graphics.Color(0xFF17232D),
+    surfaceVariant = androidx.compose.ui.graphics.Color(0xFF243440),
+    onSurface = androidx.compose.ui.graphics.Color(0xFFE5EEF2),
+    onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFB1C2CB),
+    outline = androidx.compose.ui.graphics.Color(0xFF536A76)
+)
+
+private fun lightColors() = lightColorScheme(
+    primary = androidx.compose.ui.graphics.Color(0xFF00695C),
+    onPrimary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+    primaryContainer = androidx.compose.ui.graphics.Color(0xFFB2DFDB),
+    onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF00251F),
+    secondary = androidx.compose.ui.graphics.Color(0xFF5E4B8B),
+    onSecondary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+    secondaryContainer = androidx.compose.ui.graphics.Color(0xFFE6D9FF),
+    onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFF22143B),
+    tertiary = androidx.compose.ui.graphics.Color(0xFF8C5000),
+    background = androidx.compose.ui.graphics.Color(0xFFF6FAFB),
+    surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+    surfaceVariant = androidx.compose.ui.graphics.Color(0xFFE2ECF0),
+    onSurface = androidx.compose.ui.graphics.Color(0xFF17232D),
+    onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF4A5C66),
+    outline = androidx.compose.ui.graphics.Color(0xFF8AA0AC)
+)
 
 @Composable
 private fun PlaceholderScreen(title: String, description: String, modifier: Modifier = Modifier) {

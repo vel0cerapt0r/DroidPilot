@@ -21,9 +21,23 @@ enum class ReasoningLevel(
     }
 }
 
+enum class AppTheme(val label: String) {
+    DARK("Тёмная"),
+    LIGHT("Светлая"),
+    SYSTEM("Как в системе");
+
+    companion object {
+        fun fromStored(value: String?): AppTheme =
+            values().firstOrNull { it.name == value } ?: DARK
+    }
+}
+
 data class AppSettings(
     val workspaceTreeUri: String? = null,
-    val reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO
+    val reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
+    val dailyTokenLimit: Int = 0,
+    val theme: AppTheme = AppTheme.DARK,
+    val activeProjectId: String? = null
 )
 
 object WorkspacePolicy {
@@ -35,14 +49,17 @@ object WorkspacePolicy {
 }
 
 class AppSettingsStore(context: Context) {
-    private val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
 
     fun read(): AppSettings {
         val treeUri = prefs.getString("workspace_tree_uri", null)
             ?.takeIf(WorkspacePolicy::isValidTreeUri)
         return AppSettings(
             workspaceTreeUri = treeUri,
-            reasoningLevel = ReasoningLevel.fromStored(prefs.getString("reasoning_level", null))
+            reasoningLevel = ReasoningLevel.fromStored(prefs.getString("reasoning_level", null)),
+            dailyTokenLimit = prefs.getInt("daily_token_limit", 0).coerceAtLeast(0),
+            theme = AppTheme.fromStored(prefs.getString("theme", null)),
+            activeProjectId = prefs.getString("active_project_id", null)?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -53,5 +70,17 @@ class AppSettingsStore(context: Context) {
 
     fun setReasoningLevel(level: ReasoningLevel) {
         prefs.edit().putString("reasoning_level", level.name).apply()
+    }
+
+    fun setDailyTokenLimit(limit: Int) {
+        prefs.edit().putInt("daily_token_limit", limit.coerceAtLeast(0)).apply()
+    }
+
+    fun setTheme(theme: AppTheme) {
+        prefs.edit().putString("theme", theme.name).apply()
+    }
+
+    fun setActiveProjectId(projectId: String?) {
+        prefs.edit().putString("active_project_id", projectId?.takeIf { it.isNotBlank() }).apply()
     }
 }
