@@ -12,6 +12,7 @@ import com.google.gson.JsonObject
  */
 object ImageGenerationMcpTools {
     const val TOOL_NAME = "image.generate"
+    const val EDIT_TOOL_NAME = "image.edit"
     val ALLOWED_SIZES = listOf("1024x1024", "1024x1536", "1536x1024")
     private const val MAX_PROMPT_CHARS = 4000
 
@@ -45,6 +46,47 @@ object ImageGenerationMcpTools {
         require(bytes.isNotEmpty()) { "Провайдер вернул пустое изображение" }
         val ref = GeneratedFileStore(context).create(
             "droidpilot-image-${System.currentTimeMillis()}.png",
+            "image/png",
+            bytes
+        )
+        val workspaceResult = runCatching { WorkspaceStore(context).saveGeneratedFile(ref, bytes) }
+        val destinationMessage = workspaceResult.fold(
+            onSuccess = { savedName ->
+                if (savedName == null) "Рабочая папка не выбрана; изображение доступно в чате."
+                else "Копия сохранена в рабочую папку: $savedName."
+            },
+            onFailure = { "Изображение доступно в чате, но копирование в рабочую папку не удалось: ${it.message ?: "ошибка доступа"}." }
+        )
+        GeneratedFileMcpTools.REF_PREFIX + Gson().toJson(ref) +
+            "\n$destinationMessage Изображение показано пользователю в чате."
+    }
+
+    /**
+     * Chat tool for editing the image that the user attached to the current message.
+     * Registered only when the message contains a supported image attachment.
+     */
+    fun createEditor(context: Context, edit: (prompt: String) -> ByteArray): McpTool = McpTool(
+        name = EDIT_TOOL_NAME,
+        description = "Edit the image attached by the user in the current message. Use it when the user asks to change, redraw, fix, extend or restyle the attached picture. Provide a detailed prompt in English that describes the requested change. The edited image appears in the chat.",
+        inputSchema = JsonObject().apply {
+            addProperty("type", "object")
+            add("properties", JsonObject().apply {
+                add("prompt", JsonObject().apply {
+                    addProperty("type", "string")
+                    addProperty("description", "Detailed description of the change to apply to the attached image.")
+                })
+            })
+            add("required", JsonArray().apply { add("prompt") })
+        }
+    ) { args ->
+        val prompt = args.get("prompt")?.takeIf { it.isJsonPrimitive }?.asString?.trim()
+            ?: error("prompt is required")
+        require(prompt.isNotEmpty()) { "prompt is required" }
+        require(prompt.length <= MAX_PROMPT_CHARS) { "prompt exceeds $MAX_PROMPT_CHARS characters" }
+        val bytes = edit(prompt)
+        require(bytes.isNotEmpty()) { "Провайдер вернул пустое изображение" }
+        val ref = GeneratedFileStore(context).create(
+            "droidpilot-edited-${System.currentTimeMillis()}.png",
             "image/png",
             bytes
         )

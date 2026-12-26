@@ -64,6 +64,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var isLoadingModels by remember { mutableStateOf(false) }
     var transcriptionModelId by remember { mutableStateOf("") }
     var imageModelId by remember { mutableStateOf("") }
+    var inputPriceText by remember { mutableStateOf("") }
+    var outputPriceText by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
     var apiKey by remember { mutableStateOf("") }
@@ -305,6 +307,31 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             supportingText = { Text("OpenAI-compatible /images/generations. Если пусто, берётся выбранная модель чата.") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = inputPriceText,
+                onValueChange = { inputPriceText = it.trim() },
+                label = { Text("Цена входа, \$ / 1 млн") },
+                placeholder = { Text("Например, 0.15") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+            OutlinedTextField(
+                value = outputPriceText,
+                onValueChange = { outputPriceText = it.trim() },
+                label = { Text("Цена выхода, \$ / 1 млн") },
+                placeholder = { Text("Например, 0.6") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+        }
+        Text(
+            "Необязательно. По этим ценам DroidPilot оценивает стоимость ответов в чате. 0 или пусто — стоимость не считается.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API-ключ") },
@@ -317,21 +344,31 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             onClick = {
                 val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
                 val formImageModel = imageModelId.trim().takeIf { it.isNotBlank() }
+                fun price(text: String): Double? = if (text.isBlank()) 0.0 else
+                    text.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+                val inputPrice = price(inputPriceText)
+                val outputPrice = price(outputPriceText)
                 val configuredModels = ProviderModelPolicy.normalizeModelIds(modelIds.toList() + modelId.trim())
                 .filter(String::isNotBlank)
             val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
                     name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel,
                     cloudflareAccountId.trim().takeIf { it.isNotBlank() }, configuredModels,
-                    imageModelId = formImageModel
+                    imageModelId = formImageModel,
+                    inputPricePerMillion = inputPrice ?: 0.0,
+                    outputPricePerMillion = outputPrice ?: 0.0
                 ) ?: ProviderConfig(
                     name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat,
                     transcriptionModelId = formTranscriptionModel,
                     cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() },
                     modelIds = configuredModels,
-                    imageModelId = formImageModel
+                    imageModelId = formImageModel,
+                    inputPricePerMillion = inputPrice ?: 0.0,
+                    outputPricePerMillion = outputPrice ?: 0.0
                 )
                 val errors = ProviderConfigValidator.validate(config)
-                if (errors.isNotEmpty()) {
+                if (inputPrice == null || outputPrice == null) {
+                    validationMessage = "Цены должны быть неотрицательными числами (например, 0.15)"
+                } else if (errors.isNotEmpty()) {
                     validationMessage = when {
                         ProviderConfigValidator.ERROR_NAME_REQUIRED in errors -> "Укажите название провайдера"
                         ProviderConfigValidator.ERROR_INVALID_URL in errors -> "Нужен корректный HTTPS URL (HTTP разрешён только для localhost)"
@@ -358,6 +395,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             draftModelIds.clear()
                             transcriptionModelId = ""
                             imageModelId = ""
+                            inputPriceText = ""
+                            outputPriceText = ""
                             cloudflareAccountId = ""
                             apiKey = ""
                             validationMessage = null
@@ -373,6 +412,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                 editingProviderId = null
                 name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""; modelIds.clear(); availableModelIds.clear(); draftModelIds.clear()
                 transcriptionModelId = ""; cloudflareAccountId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
+                imageModelId = ""; inputPriceText = ""; outputPriceText = ""
                 validationMessage = null
             }) { Text("Отменить редактирование") }
         }
@@ -408,12 +448,20 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 Text(provider.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
                                 provider.imageModelId?.let { Text("Изображения: $it", style = MaterialTheme.typography.labelSmall) }
+                                if (provider.inputPricePerMillion > 0.0 || provider.outputPricePerMillion > 0.0) {
+                                    Text(
+                                        "Цена: \$${provider.inputPricePerMillion} вход / \$${provider.outputPricePerMillion} выход за 1 млн токенов",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                                 provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     TextButton(onClick = {
                                         editingProviderId = provider.id; name = provider.name; baseUrl = provider.baseUrl; modelId = provider.modelId
                                         modelIds.clear(); modelIds.addAll(provider.modelIds); availableModelIds.clear(); availableModelIds.addAll(provider.modelIds)
                                         transcriptionModelId = provider.transcriptionModelId.orEmpty(); imageModelId = provider.imageModelId.orEmpty(); cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
+                                        inputPriceText = provider.inputPricePerMillion.takeIf { it > 0.0 }?.toString().orEmpty()
+                                        outputPriceText = provider.outputPricePerMillion.takeIf { it > 0.0 }?.toString().orEmpty()
                                         apiFormat = provider.apiFormat; apiKey = ""; validationMessage = null
                                         status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
                                     }) { Text("Изменить") }

@@ -50,6 +50,8 @@ object ProviderBackupCodec {
                         addNullableProperty("transcriptionModelId", config.transcriptionModelId)
                         addNullableProperty("cloudflareAccountId", config.cloudflareAccountId)
                         addNullableProperty("imageModelId", config.imageModelId)
+                        addProperty("inputPricePerMillion", config.inputPricePerMillion.coerceAtLeast(0.0))
+                        addProperty("outputPricePerMillion", config.outputPricePerMillion.coerceAtLeast(0.0))
                         addNullableProperty("apiKey", entry.apiKey)
                     })
                 }
@@ -114,6 +116,8 @@ object ProviderBackupCodec {
                     ?.takeIf { it.isNotBlank() },
                 cloudflareAccountId = item.nullableString("cloudflareAccountId")?.takeIf { it.isNotBlank() },
                 imageModelId = item.nullableString("imageModelId")?.takeIf { it.isNotBlank() },
+                inputPricePerMillion = item.double("inputPricePerMillion", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                outputPricePerMillion = item.double("outputPricePerMillion", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
                 modelIds = if (item.has("modelIds") && item.get("modelIds").isJsonArray) {
                     ProviderModelPolicy.normalizeModelIds(item.getAsJsonArray("modelIds").mapNotNull { element ->
                         element.takeUnless { it.isJsonNull }?.asString
@@ -169,6 +173,9 @@ object ProviderBackupCodec {
 
     private fun JsonObject.int(name: String, default: Int): Int =
         if (has(name) && !get(name).isJsonNull) get(name).asInt else default
+
+    private fun JsonObject.double(name: String, default: Double): Double =
+        if (has(name) && !get(name).isJsonNull) runCatching { get(name).asDouble }.getOrDefault(default) else default
 
     private fun JsonObject.boolean(name: String, default: Boolean): Boolean =
         if (has(name) && !get(name).isJsonNull) get(name).asBoolean else default

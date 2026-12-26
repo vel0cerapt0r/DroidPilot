@@ -2,10 +2,13 @@ package app.droidpilot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CountDownLatch
@@ -103,6 +106,37 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     fun pressBack(): Boolean = onServiceThread { performGlobalAction(GLOBAL_ACTION_BACK) }
+
+    /**
+     * Captures the current screen with Android 11+ AccessibilityService.takeScreenshot().
+     * Returns null on older Android versions or when the system refuses the capture.
+     */
+    fun captureScreen(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val latch = CountDownLatch(1)
+        var bitmap: Bitmap? = null
+        serviceHandler.post {
+            runCatching {
+                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hardware = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            bitmap = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+                            hardware?.recycle()
+                        } finally {
+                            runCatching { screenshot.hardwareBuffer.close() }
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                })
+            }.onFailure { latch.countDown() }
+        }
+        return if (runCatching { latch.await(5, TimeUnit.SECONDS) }.getOrDefault(false)) bitmap else null
+    }
 
     private fun onServiceThread(action: () -> Boolean): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper()) return runCatching(action).getOrDefault(false)

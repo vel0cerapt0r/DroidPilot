@@ -25,6 +25,7 @@ data class PythonExecutionPreview(
 )
 
 object ProviderChatClient {
+    const val PHONE_SCREENSHOT_TOOL = "phone.screenshot"
     private const val MAX_TOOL_ROUNDS = 4
     private const val MAX_ATTEMPTS = 3
 
@@ -188,12 +189,20 @@ object ProviderChatClient {
                     val code = runCatching { JsonParser.parseString(call.arguments).asJsonObject.get("code")?.asString.orEmpty() }.getOrDefault("")
                     pythonExecutions += PythonExecutionPreview(code, toolResult)
                 }
-                if (call.name in setOf(GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME, ImageGenerationMcpTools.TOOL_NAME) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
+                if (call.name in setOf(
+                        GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME,
+                        ImageGenerationMcpTools.TOOL_NAME, ImageGenerationMcpTools.EDIT_TOOL_NAME,
+                        IntegrationTools.DOCUMENTS_CREATE_TOOL, PHONE_SCREENSHOT_TOOL
+                    ) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
                     val encodedRef = toolResult.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
                     val fileRef = runCatching { Gson().fromJson(encodedRef, GeneratedFileRef::class.java) }.getOrNull()
                     if (fileRef != null) {
                         generatedFiles.add(fileRef)
-                        val created = if (call.name == ImageGenerationMcpTools.TOOL_NAME) "Создано изображение" else "Создан файл"
+                        val created = when (call.name) {
+                            ImageGenerationMcpTools.TOOL_NAME, ImageGenerationMcpTools.EDIT_TOOL_NAME -> "Создано изображение"
+                            PHONE_SCREENSHOT_TOOL -> "Сделан снимок экрана"
+                            else -> "Создан файл"
+                        }
                         visibleToolResults += "$created «${fileRef.fileName}» (${fileRef.sizeBytes / 1024} КБ). " +
                             toolResult.substringAfter('\n', "Файл готов к скачиванию из чата.")
                     }

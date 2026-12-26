@@ -17,7 +17,9 @@ class ProviderBackupCodecTest {
                 transcriptionModelId = "whisper-1",
                 cloudflareAccountId = "0123456789abcdef0123456789abcdef",
                 modelIds = listOf("deepseek/deepseek-chat", "openai/gpt-image-1"),
-                imageModelId = "gpt-image-1"
+                imageModelId = "gpt-image-1",
+                inputPricePerMillion = 0.15,
+                outputPricePerMillion = 0.6
             ),
             apiKey = "secret-token"
         )

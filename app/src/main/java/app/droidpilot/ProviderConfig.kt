@@ -14,7 +14,11 @@ data class ProviderConfig(
     val transcriptionModelId: String? = null,
     val cloudflareAccountId: String? = null,
     val modelIds: List<String> = listOf(modelId),
-    val imageModelId: String? = null
+    val imageModelId: String? = null,
+    /** Price in US dollars per 1 million input tokens. 0 means unknown. */
+    val inputPricePerMillion: Double = 0.0,
+    /** Price in US dollars per 1 million output tokens. 0 means unknown. */
+    val outputPricePerMillion: Double = 0.0
 ) {
     fun withFormValues(
         name: String,
@@ -24,7 +28,9 @@ data class ProviderConfig(
         transcriptionModelId: String?,
         cloudflareAccountId: String? = this.cloudflareAccountId,
         modelIds: List<String> = this.modelIds,
-        imageModelId: String? = this.imageModelId
+        imageModelId: String? = this.imageModelId,
+        inputPricePerMillion: Double = this.inputPricePerMillion,
+        outputPricePerMillion: Double = this.outputPricePerMillion
     ): ProviderConfig = copy(
         name = name,
         baseUrl = baseUrl,
@@ -33,7 +39,9 @@ data class ProviderConfig(
         transcriptionModelId = transcriptionModelId,
         cloudflareAccountId = cloudflareAccountId,
         modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId),
-        imageModelId = imageModelId
+        imageModelId = imageModelId,
+        inputPricePerMillion = inputPricePerMillion.coerceAtLeast(0.0),
+        outputPricePerMillion = outputPricePerMillion.coerceAtLeast(0.0)
     )
 }
 

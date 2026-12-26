@@ -33,6 +33,7 @@ fun AppSettingsScreen(modifier: Modifier = Modifier, onThemeChanged: (AppTheme) 
     var pendingDelete by remember { mutableStateOf<WorkspaceItem?>(null) }
     var limitText by remember { mutableStateOf(settings.dailyTokenLimit.toString()) }
     var todayTokens by remember { mutableStateOf(usageStore.todayTokens()) }
+    var todayCost by remember { mutableStateOf(usageStore.todayCostUsd()) }
 
     fun refresh() {
         scope.launch {
@@ -173,7 +174,9 @@ fun AppSettingsScreen(modifier: Modifier = Modifier, onThemeChanged: (AppTheme) 
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Расход токенов", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Сегодня израсходовано примерно $todayTokens токенов. 0 — без лимита. Токены считаются по длине текста приблизительно.",
+                    "Сегодня израсходовано примерно $todayTokens токенов" +
+                        (if (todayCost > 0.0) " на сумму около ${UsagePolicy.formatUsd(todayCost)}" else "") +
+                        ". 0 — без лимита. Токены и стоимость считаются приблизительно; цены задаются в настройках провайдера.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -189,6 +192,7 @@ fun AppSettingsScreen(modifier: Modifier = Modifier, onThemeChanged: (AppTheme) 
                     settingsStore.setDailyTokenLimit(limit)
                     settings = settings.copy(dailyTokenLimit = limit)
                     todayTokens = usageStore.todayTokens()
+                    todayCost = usageStore.todayCostUsd()
                     status = "Дневной лимит сохранён."
                 }) { Text("Сохранить лимит") }
             }

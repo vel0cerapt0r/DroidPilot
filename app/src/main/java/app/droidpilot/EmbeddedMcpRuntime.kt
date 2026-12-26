@@ -3,13 +3,17 @@ package app.droidpilot
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.google.gson.Gson
 import com.google.gson.JsonObject
+import java.io.ByteArrayOutputStream
 
 class EmbeddedMcpRuntime(
     private val context: Context,
     private val pythonExecutor: ((String, String, Int) -> String)? = null,
     private val confirmPhoneAction: ((String) -> Boolean)? = null,
-    private val imageGenerator: ((String, String) -> ByteArray)? = null
+    private val imageGenerator: ((String, String) -> ByteArray)? = null,
+    private val imageEditor: ((String) -> ByteArray)? = null,
+    private val enabledPlugins: Set<String> = emptySet()
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -18,6 +22,8 @@ class EmbeddedMcpRuntime(
         tools.add(GeneratedFileMcpTools.create(context))
         tools.add(PdfDocumentMcpTools.create(context))
         imageGenerator?.let { tools.add(ImageGenerationMcpTools.create(context, it)) }
+        imageEditor?.let { tools.add(ImageGenerationMcpTools.createEditor(context, it)) }
+        tools.addAll(IntegrationTools.create(context, enabledPlugins))
         registerLocalMcpTools(tools, pythonExecutor)
         // Phone-control settings must not disable independent local tools such as Python.
         if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)
@@ -110,6 +116,26 @@ class EmbeddedMcpRuntime(
             requireAllowed(PhoneAction.PRESS_BACK, "Выполнить системное действие «Назад»?")
             check(PhoneAccessibilityService.instance?.pressBack() == true) { "Accessibility service is not enabled" }
             "Back action dispatched"
+        },
+        McpTool(
+            "phone.screenshot",
+            "Take a screenshot of the current screen and show it in the chat as an image. Requires screen read permission in DroidPilot and Android 11 or newer.",
+            schema()
+        ) { _ ->
+            requireAllowed(PhoneAction.READ_SCREEN, "Сделать снимок экрана и отправить его модели?")
+            val bitmap = PhoneAccessibilityService.instance?.captureScreen()
+                ?: error("Не удалось сделать снимок экрана. Нужна Android 11 или новее и включённая служба доступности DroidPilot.")
+            val bytes = ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            bitmap.recycle()
+            val ref = GeneratedFileStore(context).create(
+                "droidpilot-screenshot-${System.currentTimeMillis()}.png",
+                "image/png",
+                bytes
+            )
+            val saved = runCatching { WorkspaceStore(context).saveGeneratedFile(ref, bytes) }
+                .getOrNull()?.let { "; копия сохранена в рабочую папку: $it" }.orEmpty()
+            GeneratedFileMcpTools.REF_PREFIX + Gson().toJson(ref) +
+                "\nСнимок экрана показан пользователю в чате$saved."
         }
     ))
         return McpProtocol(tools)

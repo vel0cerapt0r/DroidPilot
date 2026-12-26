@@ -131,6 +131,25 @@ class GeneratedFileStore(context: Context) {
         )
     }
 
+    /** Opens Android's share sheet with this generated file attached. */
+    fun shareFile(context: Context, file: GeneratedFileRef) {
+        val previewDirectory = File(context.cacheDir, "generated_preview").apply { mkdirs() }
+        val cached = File(previewDirectory, file.fileName)
+        cached.writeBytes(readBytes(file))
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            cached
+        )
+        val send = Intent(Intent.ACTION_SEND).setType(file.mimeType)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(
+            Intent.createChooser(send, "Поделиться файлом")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
     private fun validateRef(file: GeneratedFileRef) {
         require(file.id.matches(Regex("[A-Za-z0-9-]{36}"))) { "Invalid generated file ID" }
         GeneratedFilePolicy.validateName(file.fileName)

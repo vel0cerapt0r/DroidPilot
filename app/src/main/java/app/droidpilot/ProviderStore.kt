@@ -39,7 +39,9 @@ class ProviderStore(context: Context) {
                     transcriptionModelId = item.optString("transcriptionModelId").takeIf { it.isNotBlank() },
                     cloudflareAccountId = item.optString("cloudflareAccountId").takeIf { it.isNotBlank() },
                     modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId),
-                    imageModelId = item.optString("imageModelId").takeIf { it.isNotBlank() }
+                    imageModelId = item.optString("imageModelId").takeIf { it.isNotBlank() },
+                    inputPricePerMillion = item.optDouble("inputPricePerMillion", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+                    outputPricePerMillion = item.optDouble("outputPricePerMillion", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                 )
             }
         }.getOrDefault(emptyList())
@@ -117,6 +119,8 @@ class ProviderStore(context: Context) {
         put("transcriptionModelId", provider.transcriptionModelId)
         put("cloudflareAccountId", provider.cloudflareAccountId)
         put("imageModelId", provider.imageModelId)
+        put("inputPricePerMillion", provider.inputPricePerMillion.coerceAtLeast(0.0))
+        put("outputPricePerMillion", provider.outputPricePerMillion.coerceAtLeast(0.0))
     }
 
     private fun encrypt(value: String): String {

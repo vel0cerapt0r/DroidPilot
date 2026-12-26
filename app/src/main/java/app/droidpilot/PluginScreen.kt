@@ -1,5 +1,8 @@
 package app.droidpilot
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -10,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,9 +31,20 @@ fun PluginScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var exportJson by remember { mutableStateOf<String?>(null) }
     var pendingEnable by remember { mutableStateOf<PluginManifest?>(null) }
+    var pendingPermissionEnable by remember { mutableStateOf<PluginManifest?>(null) }
     var packageUrl by remember { mutableStateOf("") }
     var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val target = pendingPermissionEnable
+        pendingPermissionEnable = null
+        if (target != null) {
+            val missing = missingPermissions(context, target)
+            status = if (missing.isEmpty()) "Плагин «${target.name}» включён, разрешения Android выданы."
+            else "Плагин «${target.name}» включён, но часть разрешений Android не выдана. Нажмите «Разрешения», чтобы запросить их снова."
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -150,7 +165,7 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                         Text(if (plugin.enabled) "Включён" else "Отключён", style = MaterialTheme.typography.labelSmall)
                         if (plugin.requestedPermissions.isNotEmpty()) {
                             Text(
-                                "Запрашиваемые возможности: " + plugin.requestedPermissions.joinToString { permission ->
+                                "Возможности: " + plugin.requestedPermissions.joinToString { permission ->
                                     when (permission) {
                                         PluginPermission.NETWORK -> "сеть"
                                         PluginPermission.FILES -> "файлы"
@@ -196,6 +211,36 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                                 plugins = store.list()
                                 status = "Плагин удалён."
                             }) { Text("Удалить") }
+                        }
+                        if (plugin.integration == PluginIntegration.GITHUB) {
+                            IntegrationTokenRow(
+                                context = context,
+                                pluginId = plugin.id,
+                                tokenLabel = "Токен GitHub (personal access token)",
+                                hint = "Создайте токен в GitHub: Settings → Developer settings → Personal access tokens. Нужны права на чтение и запись выбранных репозиториев (Contents, Issues). Токен хранится зашифрованным."
+                            )
+                        }
+                        if (plugin.integration == PluginIntegration.GMAIL) {
+                            IntegrationTokenRow(
+                                context = context,
+                                pluginId = plugin.id,
+                                tokenLabel = "OAuth-токен Gmail (access token)",
+                                hint = "Вход через Google в приложении пока не встроен. Вставьте краткоживущий OAuth access token с областью gmail.modify. Токен хранится зашифрованным."
+                            )
+                        }
+                        if (androidPermissionsFor(plugin).isNotEmpty()) {
+                            val missing = missingPermissions(context, plugin)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    pendingPermissionEnable = plugin
+                                    permissionLauncher.launch(missing.toTypedArray())
+                                }) { Text("Разрешения Android") }
+                                Text(
+                                    if (missing.isEmpty()) "Разрешены" else "Не выданы: ${missing.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (missing.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -275,10 +320,66 @@ fun PluginScreen(modifier: Modifier = Modifier) {
                         store.setEnabled(target.id, true)
                         plugins = store.list()
                         status = "Плагин «${target.name}» включён. Возможности: " + target.requestedPermissions.joinToString { it.name }
+                        val needed = permissionsFor(target)
+                        if (needed.isNotEmpty() && missingPermissions(context, target).isNotEmpty()) {
+                            pendingPermissionEnable = target
+                            permissionLauncher.launch(needed.toTypedArray())
+                        }
                     }
                 }) { Text("Разрешить и включить") }
             },
             dismissButton = { TextButton(onClick = { pendingEnable = null }) { Text("Отмена") } }
         )
+    }
+}
+
+private fun permissionsFor(plugin: PluginManifest): List<String> = when (plugin.integration) {
+    PluginIntegration.CALENDAR -> listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+    PluginIntegration.CONTACTS -> listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+    else -> emptyList()
+}
+
+private fun androidPermissionsFor(plugin: PluginManifest): List<String> = permissionsFor(plugin)
+
+private fun missingPermissions(context: Context, plugin: PluginManifest): List<String> =
+    permissionsFor(plugin).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+/** Encrypted token field for integrations that need an API token (GitHub, Gmail). */
+@Composable
+private fun IntegrationTokenRow(context: Context, pluginId: String, tokenLabel: String, hint: String) {
+    val store = remember(context) { IntegrationStore(context) }
+    var token by remember(pluginId) { mutableStateOf("") }
+    var saved by remember(pluginId) { mutableStateOf(store.readToken(pluginId) != null) }
+    var note by remember(pluginId) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (saved) "Токен сохранён (зашифрован)" else "Токен не задан", style = MaterialTheme.typography.labelSmall, color = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text(tokenLabel) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(
+                enabled = token.isNotBlank(),
+                onClick = {
+                    store.saveToken(pluginId, token)
+                    token = ""
+                    saved = true
+                    note = "Токен сохранён."
+                }
+            ) { Text("Сохранить токен") }
+            if (saved) {
+                TextButton(onClick = {
+                    store.saveToken(pluginId, null)
+                    saved = false
+                    note = "Токен удалён."
+                }) { Text("Удалить токен") }
+            }
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
     }
 }
