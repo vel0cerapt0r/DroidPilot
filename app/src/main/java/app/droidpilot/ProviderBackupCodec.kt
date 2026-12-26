@@ -49,6 +49,7 @@ object ProviderBackupCodec {
                         addProperty("apiFormat", config.apiFormat)
                         addNullableProperty("transcriptionModelId", config.transcriptionModelId)
                         addNullableProperty("cloudflareAccountId", config.cloudflareAccountId)
+                        addNullableProperty("imageModelId", config.imageModelId)
                         addNullableProperty("apiKey", entry.apiKey)
                     })
                 }
@@ -112,6 +113,7 @@ object ProviderBackupCodec {
                 transcriptionModelId = item.nullableString("transcriptionModelId")
                     ?.takeIf { it.isNotBlank() },
                 cloudflareAccountId = item.nullableString("cloudflareAccountId")?.takeIf { it.isNotBlank() },
+                imageModelId = item.nullableString("imageModelId")?.takeIf { it.isNotBlank() },
                 modelIds = if (item.has("modelIds") && item.get("modelIds").isJsonArray) {
                     ProviderModelPolicy.normalizeModelIds(item.getAsJsonArray("modelIds").mapNotNull { element ->
                         element.takeUnless { it.isJsonNull }?.asString

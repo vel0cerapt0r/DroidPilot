@@ -8,7 +8,8 @@ import com.google.gson.JsonObject
 class EmbeddedMcpRuntime(
     private val context: Context,
     private val pythonExecutor: ((String, String, Int) -> String)? = null,
-    private val confirmPhoneAction: ((String) -> Boolean)? = null
+    private val confirmPhoneAction: ((String) -> Boolean)? = null,
+    private val imageGenerator: ((String, String) -> ByteArray)? = null
 ) {
     private val settingsStore = PhoneControlSettingsStore(context)
 
@@ -16,6 +17,7 @@ class EmbeddedMcpRuntime(
         val tools = WebSearchMcpTools.create().toMutableList()
         tools.add(GeneratedFileMcpTools.create(context))
         tools.add(PdfDocumentMcpTools.create(context))
+        imageGenerator?.let { tools.add(ImageGenerationMcpTools.create(context, it)) }
         registerLocalMcpTools(tools, pythonExecutor)
         // Phone-control settings must not disable independent local tools such as Python.
         if (!settingsStore.read().mcpEnabled) return McpProtocol(tools)

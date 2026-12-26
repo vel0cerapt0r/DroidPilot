@@ -16,7 +16,8 @@ class ProviderBackupCodecTest {
                 apiFormat = ProviderApiFormat.OPENAI,
                 transcriptionModelId = "whisper-1",
                 cloudflareAccountId = "0123456789abcdef0123456789abcdef",
-                modelIds = listOf("deepseek/deepseek-chat", "openai/gpt-image-1")
+                modelIds = listOf("deepseek/deepseek-chat", "openai/gpt-image-1"),
+                imageModelId = "gpt-image-1"
             ),
             apiKey = "secret-token"
         )

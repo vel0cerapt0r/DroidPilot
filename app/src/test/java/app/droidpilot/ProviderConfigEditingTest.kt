@@ -14,7 +14,8 @@ class ProviderConfigEditingTest {
             enabled = false,
             apiFormat = ProviderApiFormat.ANTHROPIC,
             transcriptionModelId = "old-transcriber",
-            cloudflareAccountId = "0123456789abcdef0123456789abcdef"
+            cloudflareAccountId = "0123456789abcdef0123456789abcdef",
+            imageModelId = "old-image"
         )
 
         val updated = existing.withFormValues(
@@ -22,7 +23,8 @@ class ProviderConfigEditingTest {
             baseUrl = "https://router.example.com/v1",
             modelId = "new-model",
             apiFormat = ProviderApiFormat.OPENAI,
-            transcriptionModelId = "whisper-1"
+            transcriptionModelId = "whisper-1",
+            imageModelId = "gpt-image-1"
         )
 
         assertEquals("provider-123", updated.id)
@@ -33,5 +35,13 @@ class ProviderConfigEditingTest {
         assertEquals(ProviderApiFormat.OPENAI, updated.apiFormat)
         assertEquals("whisper-1", updated.transcriptionModelId)
         assertEquals("0123456789abcdef0123456789abcdef", updated.cloudflareAccountId)
+        assertEquals("gpt-image-1", updated.imageModelId)
+    }
+
+    @Test
+    fun imageModelFallsBackToActiveModelThenProviderModel() {
+        assertEquals("gpt-image-1", ProviderModelPolicy.resolveImageModel("gpt-image-1", "chat-model", "fallback"))
+        assertEquals("chat-model", ProviderModelPolicy.resolveImageModel(null, "chat-model", "fallback"))
+        assertEquals("fallback", ProviderModelPolicy.resolveImageModel("  ", "  ", "fallback"))
     }
 }

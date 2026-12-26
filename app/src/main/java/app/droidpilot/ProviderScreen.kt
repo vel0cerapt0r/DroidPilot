@@ -63,6 +63,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var modelPickerExpanded by remember { mutableStateOf(false) }
     var isLoadingModels by remember { mutableStateOf(false) }
     var transcriptionModelId by remember { mutableStateOf("") }
+    var imageModelId by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
     var editingProviderId by remember { mutableStateOf<String?>(null) }
     var apiKey by remember { mutableStateOf("") }
@@ -298,6 +299,13 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         OutlinedTextField(
+            value = imageModelId, onValueChange = { imageModelId = it },
+            label = { Text("Модель для генерации изображений (необязательно)") },
+            placeholder = { Text("Например, gpt-image-1") },
+            supportingText = { Text("OpenAI-compatible /images/generations. Если пусто, берётся выбранная модель чата.") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        OutlinedTextField(
             value = apiKey, onValueChange = { apiKey = it },
             label = { Text("API-ключ") },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -308,16 +316,19 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
         Button(
             onClick = {
                 val formTranscriptionModel = transcriptionModelId.trim().takeIf { it.isNotBlank() }
+                val formImageModel = imageModelId.trim().takeIf { it.isNotBlank() }
                 val configuredModels = ProviderModelPolicy.normalizeModelIds(modelIds.toList() + modelId.trim())
                 .filter(String::isNotBlank)
             val config = providers.firstOrNull { it.id == editingProviderId }?.withFormValues(
                     name.trim(), baseUrl.trim(), modelId.trim(), apiFormat, formTranscriptionModel,
-                    cloudflareAccountId.trim().takeIf { it.isNotBlank() }, configuredModels
+                    cloudflareAccountId.trim().takeIf { it.isNotBlank() }, configuredModels,
+                    imageModelId = formImageModel
                 ) ?: ProviderConfig(
                     name.trim(), baseUrl.trim(), modelId.trim(), apiFormat = apiFormat,
                     transcriptionModelId = formTranscriptionModel,
                     cloudflareAccountId = cloudflareAccountId.trim().takeIf { it.isNotBlank() },
-                    modelIds = configuredModels
+                    modelIds = configuredModels,
+                    imageModelId = formImageModel
                 )
                 val errors = ProviderConfigValidator.validate(config)
                 if (errors.isNotEmpty()) {
@@ -346,6 +357,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             availableModelIds.clear()
                             draftModelIds.clear()
                             transcriptionModelId = ""
+                            imageModelId = ""
                             cloudflareAccountId = ""
                             apiKey = ""
                             validationMessage = null
@@ -395,12 +407,13 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 Text(ProviderApiFormat.label(provider.apiFormat), style = MaterialTheme.typography.labelSmall)
                                 Text(provider.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 provider.transcriptionModelId?.let { Text("Аудио: $it", style = MaterialTheme.typography.labelSmall) }
+                                provider.imageModelId?.let { Text("Изображения: $it", style = MaterialTheme.typography.labelSmall) }
                                 provider.cloudflareAccountId?.let { Text("Cloudflare Account ID: $it", style = MaterialTheme.typography.labelSmall) }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     TextButton(onClick = {
                                         editingProviderId = provider.id; name = provider.name; baseUrl = provider.baseUrl; modelId = provider.modelId
                                         modelIds.clear(); modelIds.addAll(provider.modelIds); availableModelIds.clear(); availableModelIds.addAll(provider.modelIds)
-                                        transcriptionModelId = provider.transcriptionModelId.orEmpty(); cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
+                                        transcriptionModelId = provider.transcriptionModelId.orEmpty(); imageModelId = provider.imageModelId.orEmpty(); cloudflareAccountId = provider.cloudflareAccountId.orEmpty()
                                         apiFormat = provider.apiFormat; apiKey = ""; validationMessage = null
                                         status = "Редактирование провайдера. Пустой API-ключ сохранит текущий ключ."
                                     }) { Text("Изменить") }

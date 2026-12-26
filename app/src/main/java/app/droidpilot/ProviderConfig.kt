@@ -13,7 +13,8 @@ data class ProviderConfig(
     val apiFormat: String = ProviderApiFormat.OPENAI,
     val transcriptionModelId: String? = null,
     val cloudflareAccountId: String? = null,
-    val modelIds: List<String> = listOf(modelId)
+    val modelIds: List<String> = listOf(modelId),
+    val imageModelId: String? = null
 ) {
     fun withFormValues(
         name: String,
@@ -22,7 +23,8 @@ data class ProviderConfig(
         apiFormat: String,
         transcriptionModelId: String?,
         cloudflareAccountId: String? = this.cloudflareAccountId,
-        modelIds: List<String> = this.modelIds
+        modelIds: List<String> = this.modelIds,
+        imageModelId: String? = this.imageModelId
     ): ProviderConfig = copy(
         name = name,
         baseUrl = baseUrl,
@@ -30,7 +32,8 @@ data class ProviderConfig(
         apiFormat = apiFormat,
         transcriptionModelId = transcriptionModelId,
         cloudflareAccountId = cloudflareAccountId,
-        modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId)
+        modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId),
+        imageModelId = imageModelId
     )
 }
 

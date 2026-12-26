@@ -18,6 +18,12 @@ object ProviderModelPolicy {
 
     fun selectVisible(selected: List<String>, visible: List<String>): List<String> =
         normalizeModelIds(selected + visible)
+
+    /** Image model from provider settings, else the active chat model, else the provider's first model. */
+    fun resolveImageModel(configuredImageModelId: String?, activeModelId: String?, fallbackModelId: String): String =
+        configuredImageModelId?.trim()?.takeIf(String::isNotEmpty)
+            ?: activeModelId?.trim()?.takeIf(String::isNotEmpty)
+            ?: fallbackModelId.trim()
 }
 
 object ImageApiEndpoints {

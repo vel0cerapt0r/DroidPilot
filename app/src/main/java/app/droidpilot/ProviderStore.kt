@@ -38,7 +38,8 @@ class ProviderStore(context: Context) {
                     apiFormat = item.optString("apiFormat", ProviderApiFormat.OPENAI),
                     transcriptionModelId = item.optString("transcriptionModelId").takeIf { it.isNotBlank() },
                     cloudflareAccountId = item.optString("cloudflareAccountId").takeIf { it.isNotBlank() },
-                    modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId)
+                    modelIds = ProviderModelPolicy.normalizeModelIds(modelIds + modelId),
+                    imageModelId = item.optString("imageModelId").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrDefault(emptyList())
@@ -115,6 +116,7 @@ class ProviderStore(context: Context) {
         put("apiFormat", provider.apiFormat)
         put("transcriptionModelId", provider.transcriptionModelId)
         put("cloudflareAccountId", provider.cloudflareAccountId)
+        put("imageModelId", provider.imageModelId)
     }
 
     private fun encrypt(value: String): String {

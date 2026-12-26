@@ -188,12 +188,13 @@ object ProviderChatClient {
                     val code = runCatching { JsonParser.parseString(call.arguments).asJsonObject.get("code")?.asString.orEmpty() }.getOrDefault("")
                     pythonExecutions += PythonExecutionPreview(code, toolResult)
                 }
-                if (call.name in setOf(GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
+                if (call.name in setOf(GeneratedFileMcpTools.TOOL_NAME, PdfDocumentMcpTools.TOOL_NAME, ImageGenerationMcpTools.TOOL_NAME) && toolResult.startsWith(GeneratedFileMcpTools.REF_PREFIX)) {
                     val encodedRef = toolResult.substringAfter(GeneratedFileMcpTools.REF_PREFIX).substringBefore('\n')
                     val fileRef = runCatching { Gson().fromJson(encodedRef, GeneratedFileRef::class.java) }.getOrNull()
                     if (fileRef != null) {
                         generatedFiles.add(fileRef)
-                        visibleToolResults += "Создан файл «${fileRef.fileName}» (${fileRef.sizeBytes / 1024} КБ). " +
+                        val created = if (call.name == ImageGenerationMcpTools.TOOL_NAME) "Создано изображение" else "Создан файл"
+                        visibleToolResults += "$created «${fileRef.fileName}» (${fileRef.sizeBytes / 1024} КБ). " +
                             toolResult.substringAfter('\n', "Файл готов к скачиванию из чата.")
                     }
                 } else if (call.name != SandboxMcpTools.TOOL_NAME) {
