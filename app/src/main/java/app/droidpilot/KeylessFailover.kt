@@ -61,7 +61,6 @@ object KeylessFailover {
         downProviderIds: Set<String> = emptySet()
     ): List<ProviderCandidate> {
         val result = mutableListOf<ProviderCandidate>()
-        val seenModels = mutableSetOf<String>()
         for (provider in providers(selected, allProviders, downProviderIds)) {
             val models = orderedModels(
                 provider,
@@ -71,9 +70,6 @@ object KeylessFailover {
             )
             for (model in models) {
                 if (result.size >= MAX_CANDIDATES) return result
-                // Deduplicate identical model ids across providers.
-                if (model in seenModels) continue
-                seenModels += model
                 result += ProviderCandidate(provider, model)
             }
         }
