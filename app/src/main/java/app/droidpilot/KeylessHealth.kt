@@ -13,6 +13,61 @@ data class KeylessProbeResult(
     val message: String
 )
 
+enum class KeylessModelState { WORKING, DISABLED, UNKNOWN }
+
+data class KeylessModelStatus(
+    val providerId: String,
+    val providerName: String,
+    val modelId: String,
+    val state: KeylessModelState
+)
+
+/** Pure rules for the daily check and the model status shown in the chat. */
+object KeylessModelReport {
+    const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+
+    /** True when the last check is missing, older than a day, or in the future (clock change). */
+    fun isDue(lastCheckAt: Long?, now: Long): Boolean =
+        lastCheckAt == null || lastCheckAt <= 0L || now < lastCheckAt || now - lastCheckAt >= CHECK_INTERVAL_MS
+
+    fun build(
+        providers: List<ProviderConfig>,
+        workingModelIds: Map<String, Set<String>>,
+        failedModelIds: Map<String, Set<String>>
+    ): List<KeylessModelStatus> = providers.filter { it.keyless }.flatMap { provider ->
+        val failed = failedModelIds[provider.id].orEmpty()
+        val working = workingModelIds[provider.id].orEmpty()
+        provider.modelIds.map { model ->
+            val state = when {
+                model in failed -> KeylessModelState.DISABLED
+                model in working -> KeylessModelState.WORKING
+                else -> KeylessModelState.UNKNOWN
+            }
+            KeylessModelStatus(provider.id, provider.name, model, state)
+        }
+    }
+
+    fun label(status: KeylessModelStatus): String =
+        "${status.providerName.substringBefore(" (")} · ${status.modelId}"
+
+    fun summary(statuses: List<KeylessModelStatus>): String {
+        val working = statuses.filter { it.state == KeylessModelState.WORKING }
+        val disabled = statuses.filter { it.state == KeylessModelState.DISABLED }
+        val unknown = statuses.count { it.state == KeylessModelState.UNKNOWN }
+        return buildList {
+            add(
+                if (working.isEmpty()) "рабочих бесплатных моделей сейчас нет"
+                else "работают: " + working.joinToString("; ") { label(it) }
+            )
+            add(
+                if (disabled.isEmpty()) "отключённых нет"
+                else "отключены: " + disabled.joinToString("; ") { label(it) }
+            )
+            if (unknown > 0) add("не проверены: $unknown")
+        }.joinToString(" · ")
+    }
+}
+
 /** Checks that a keyless model really answers a chat request. Blocking: run on Dispatchers.IO. */
 object KeylessModelHealth {
     fun probe(provider: ProviderConfig, modelId: String): KeylessProbeResult {
@@ -69,7 +124,11 @@ class KeylessHealthStore(context: Context) {
         providers.mapNotNull { provider -> preferredModel(provider.id)?.let { provider.id to it } }.toMap()
 
     fun markWorking(providerId: String, modelId: String) {
-        preferences.edit().putString("working_$providerId", modelId).apply()
+        preferences.edit()
+            .putString("working_$providerId", modelId)
+            .putBoolean("ok_${providerId}_$modelId", true)
+            .remove("failed_${providerId}_$modelId")
+            .apply()
     }
 
     fun failedAt(providerId: String, modelId: String): Long? =
@@ -82,12 +141,48 @@ class KeylessHealthStore(context: Context) {
                 .toSet()
         }
 
+    /** Models whose last check or reply failed (not limited by the short cooldown). */
+    fun failedModelIds(providers: List<ProviderConfig>): Map<String, Set<String>> =
+        providers.associate { provider ->
+            provider.id to provider.modelIds
+                .filter { model -> preferences.contains("failed_${provider.id}_$modelId") }
+                .toSet()
+        }
+
+    fun workingModelIds(providers: List<ProviderConfig>): Map<String, Set<String>> =
+        providers.associate { provider ->
+            provider.id to provider.modelIds
+                .filter { model -> preferences.getBoolean("ok_${provider.id}_$modelId", false) }
+                .toSet()
+        }
+
+    fun statuses(providers: List<ProviderConfig>): List<KeylessModelStatus> =
+        KeylessModelReport.build(providers, workingModelIds(providers), failedModelIds(providers))
+
+    fun lastCheckAt(): Long? =
+        preferences.getLong("last_check_at", 0L).takeIf { it > 0L }
+
+    fun markChecked(now: Long = System.currentTimeMillis()) {
+        preferences.edit().putLong("last_check_at", now).apply()
+    }
+
     fun markFailed(providerId: String, modelId: String, now: Long = System.currentTimeMillis()) {
-        preferences.edit().putLong("failed_${providerId}_$modelId", now).apply()
+        preferences.edit()
+            .putLong("failed_${providerId}_$modelId", now)
+            .putBoolean("ok_${providerId}_$modelId", false)
+            .apply()
     }
 
     fun clearFailed(providerId: String, modelId: String) {
         preferences.edit().remove("failed_${providerId}_$modelId").apply()
+    }
+
+    /** Marks a model working without changing the provider's preferred model. */
+    fun markHealthy(providerId: String, modelId: String) {
+        preferences.edit()
+            .putBoolean("ok_${providerId}_$modelId", true)
+            .remove("failed_${providerId}_$modelId")
+            .apply()
     }
 }
 
@@ -117,8 +212,9 @@ object KeylessProviders {
     }
 
     /**
-     * Checks every model of every keyless provider in the catalog order and keeps
-     * the first working model of each provider. Blocking: run on Dispatchers.IO.
+     * Checks every model of every keyless provider in the catalog order.
+     * Each model is marked working or disabled, and the first working model of
+     * each provider is kept as its preferred model. Blocking: run on Dispatchers.IO.
      */
     fun checkAll(healthStore: KeylessHealthStore, providers: List<ProviderConfig>): List<KeylessProbeResult> {
         val results = mutableListOf<KeylessProbeResult>()
@@ -133,15 +229,30 @@ object KeylessProviders {
                 val result = KeylessModelHealth.probe(provider, modelId)
                 results += result
                 if (result.success) {
-                    working = modelId
-                    healthStore.markWorking(provider.id, modelId)
-                    healthStore.clearFailed(provider.id, modelId)
-                    break
+                    if (working == null) {
+                        working = modelId
+                        healthStore.markWorking(provider.id, modelId)
+                    } else {
+                        healthStore.markHealthy(provider.id, modelId)
+                    }
+                } else {
+                    healthStore.markFailed(provider.id, modelId)
                 }
-                healthStore.markFailed(provider.id, modelId)
             }
             if (working == null) healthStore.markWorking(provider.id, "")
         }
+        healthStore.markChecked()
         return results
+    }
+
+    /** Runs checkAll when the last check was more than a day ago. Blocking: run on Dispatchers.IO. */
+    fun dailyCheckIfDue(
+        healthStore: KeylessHealthStore,
+        providers: List<ProviderConfig>,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!KeylessModelReport.isDue(healthStore.lastCheckAt(), now)) return false
+        checkAll(healthStore, providers)
+        return true
     }
 }

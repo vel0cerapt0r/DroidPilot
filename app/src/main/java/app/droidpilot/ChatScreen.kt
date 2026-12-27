@@ -103,6 +103,12 @@ fun ChatScreen(
     var showTaskPreview by remember { mutableStateOf(false) }
     var attachmentMenuExpanded by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    val keylessHealthStore = remember(context) { KeylessHealthStore(context) }
+    var keylessStatuses by remember { mutableStateOf(emptyList<KeylessModelStatus>()) }
+    fun refreshKeylessStatuses() {
+        val catalog = store.listProviders()
+        keylessStatuses = runCatching { keylessHealthStore.statuses(catalog) }.getOrDefault(keylessStatuses)
+    }
     val generatedFileStore = remember(context) { GeneratedFileStore(context) }
     var previewFile by remember { mutableStateOf<GeneratedFileRef?>(null) }
     var programPreview by remember { mutableStateOf<ProgramPreview?>(null) }
@@ -433,6 +439,17 @@ fun ChatScreen(
         historyReady = true
     }
 
+    LaunchedEffect(Unit) {
+        // Checks all keyless models once a day in the background.
+        runCatching {
+            withContext(Dispatchers.IO) {
+                KeylessProviders.sync(store)
+                KeylessProviders.dailyCheckIfDue(keylessHealthStore, store.listProviders())
+            }
+        }
+        refreshKeylessStatuses()
+    }
+
     LaunchedEffect(currentConversationId, messages.toList(), isSending) {
         // Save once when the reply ends; streaming fragments do not touch the history file.
         val snapshot = messages.toList()
@@ -616,7 +633,7 @@ fun ChatScreen(
                         addAll(recentMessages)
                     }
                     val primary = selectedProviderForRequest
-                    val healthStore = KeylessHealthStore(context)
+                    val healthStore = keylessHealthStore
                     val now = System.currentTimeMillis()
                     val catalog = if (primary != null && configuredProviders.none { it.id == primary.id }) configuredProviders + primary else configuredProviders.toList()
                     val candidates = KeylessFailover.candidates(
@@ -782,6 +799,7 @@ fun ChatScreen(
             status = listOfNotNull(baseStatus, usageNote, budgetNote).joinToString(" · ").ifBlank { null }
             isSending = false
             streamControl = null
+            refreshKeylessStatuses()
         }
     }
 
@@ -1277,7 +1295,15 @@ fun ChatScreen(
                             }
                             DropdownMenu(expanded = chatModelMenuExpanded, onDismissRequest = { chatModelMenuExpanded = false }) {
                                 provider?.modelIds?.forEach { model ->
-                                    DropdownMenuItem(text = { Text(model) }, onClick = {
+                                    val modelState = keylessStatuses
+                                        .firstOrNull { it.providerId == provider.id && it.modelId == model }
+                                        ?.state
+                                    val stateLabel = when (modelState) {
+                                        KeylessModelState.WORKING -> " · работает"
+                                        KeylessModelState.DISABLED -> " · отключена"
+                                        else -> ""
+                                    }
+                                    DropdownMenuItem(text = { Text(model + stateLabel) }, onClick = {
                                         activeModelId = model
                                         chatModelMenuExpanded = false
                                         status = "Модель «$model» выбрана для этого чата. Провайдер по умолчанию не изменён."
@@ -1315,6 +1341,14 @@ fun ChatScreen(
                         if (isSending) Icon(Icons.Default.Stop, contentDescription = "Остановить")
                         else Icon(Icons.Default.Send, contentDescription = "Отправить")
                     }
+                }
+                if (!localMode && keylessStatuses.isNotEmpty()) {
+                    Text(
+                        "Бесплатные модели: " + KeylessModelReport.summary(keylessStatuses),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
                 }
             }
         }

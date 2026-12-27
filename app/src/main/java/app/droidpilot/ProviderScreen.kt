@@ -258,10 +258,16 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                                 defaultProviderId = working.first().provider.id
                                 selectedId = working.first().provider.id
                             }
-                            keylessReport = if (working.isEmpty()) {
-                                "Ни одна бесплатная модель не ответила. Попробуйте позже."
-                            } else {
-                                "Рабочие модели: " + working.joinToString("; ") { "${it.provider.name} · ${it.modelId}" }
+                            val disabled = results.filter { !it.success && it.provider.id.isNotBlank() && it.modelId.isNotBlank() }
+                            keylessReport = buildString {
+                                if (working.isEmpty()) {
+                                    append("Ни одна бесплатная модель не ответила. Попробуйте позже.")
+                                } else {
+                                    append("Рабочие модели: " + working.joinToString("; ") { "${it.provider.name} · ${it.modelId}" })
+                                }
+                                if (disabled.isNotEmpty()) {
+                                    append("\nОтключены: " + disabled.joinToString("; ") { "${it.provider.name} · ${it.modelId}" })
+                                }
                             }
                         }
                         // The coroutine above updates the state when it finishes.
