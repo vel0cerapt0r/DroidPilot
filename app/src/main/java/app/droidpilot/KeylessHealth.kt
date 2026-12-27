@@ -187,7 +187,7 @@ object KeylessModelReport {
         return if (sorted.size % 2 == 0) (sorted[mid - 1] + sorted[mid]) / 2 else sorted[mid]
     }
 
-    fun ago(lastCheckAt: Long?, now: Long): String {
+    fun ago(lastCheckAt: Long?, now: Long): String { // rerun
         if (lastCheckAt == null || lastCheckAt <= 0L) return "ещё не проверялось"
         val diff = now - lastCheckAt
         if (diff < 60_000L) return "только что"
