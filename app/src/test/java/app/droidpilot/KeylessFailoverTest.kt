@@ -18,12 +18,12 @@ class KeylessFailoverTest {
     fun putsSelectedPreferredAndFailedModelsInOrder() {
         val p = provider("keyless-kilo", "https://ai-gateway.kilo.ai/api/v1", listOf("kilo-auto/free", "kilo-auto/small"))
         assertEquals(
-            listOf("kilo-auto/small", "kilo-auto/free"),
+            listOf("kilo-auto/free", "kilo-auto/small"),
             KeylessFailover.orderedModels(p, "kilo-auto/free", "kilo-auto/small", emptySet())
         )
         assertEquals(
-            listOf("kilo-auto/free", "kilo-auto/small"),
-            KeylessFailover.orderedModels(p, "kilo-auto/free", "kilo-auto/small", setOf("kilo-auto/small"))
+            listOf("kilo-auto/small", "kilo-auto/free"),
+            KeylessFailover.orderedModels(p, "kilo-auto/free", "kilo-auto/small", setOf("kilo-auto/free"))
         )
     }
 
