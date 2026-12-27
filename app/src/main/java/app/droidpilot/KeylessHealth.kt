@@ -312,7 +312,7 @@ object KeylessModelHealth {
             val choice = root.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject
             val msg = choice?.getAsJsonObject("message")
             val toolCalls = msg?.getAsJsonArray("tool_calls")
-            !toolCalls.isNullOrEmpty()
+            toolCalls != null && toolCalls.size() > 0
         } catch (_: Exception) {
             false
         } finally {
@@ -710,6 +710,7 @@ object KeylessProviders {
     fun checkAll(
         healthStore: KeylessHealthStore,
         providers: List<ProviderConfig>,
+        probeBaseTimeoutSeconds: Int = 20,
         probe: (ProviderConfig, String) -> KeylessProbeResult = { p, m ->
             val (ct, rt) = KeylessModelHealth.adaptiveTimeouts(healthStore, p.id, m, probeBaseTimeoutSeconds)
             val r = KeylessModelHealth.probe(p, m, ct, rt)
@@ -718,7 +719,6 @@ object KeylessProviders {
         fetchModels: (ProviderConfig) -> List<String> = { provider -> ProviderModelDiscovery.fetch(provider, "") },
         now: Long = System.currentTimeMillis(),
         retries: Int = KeylessCheck.RETRY_COUNT,
-        probeBaseTimeoutSeconds: Int = 20,
         maxConcurrencyPerProvider: Int = KeylessCheck.MAX_CONCURRENCY_PER_PROVIDER,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
@@ -844,5 +844,4 @@ object KeylessProviders {
         checkAll(healthStore, providers, now = now)
         return true
     }
-}
 }
