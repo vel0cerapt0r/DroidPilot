@@ -730,7 +730,7 @@ fun ChatScreen(
                         if (filtered.isEmpty()) candidatesRaw else filtered
                     }
                     val candidates = if (!codeTask) visionFiltered else visionFiltered.sortedByDescending { c ->
-                        healthStore.toolSupport(c.provider.id)?.get(c.modelId) == true
+                        healthStore.toolSupport(listOf(c.provider))[c.provider.id]?.get(c.modelId) == true
                     }
                     var outcome = ChatApiResult(false, message = "Не выбран активный провайдер")
                     var chosen: ProviderCandidate? = null
