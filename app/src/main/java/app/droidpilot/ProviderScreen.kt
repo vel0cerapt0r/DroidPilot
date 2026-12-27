@@ -50,8 +50,9 @@ import kotlinx.coroutines.withContext
 fun ProviderScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
+    val healthStore = remember(context) { KeylessHealthStore(context) }
     val providers = remember(store) {
-        KeylessProviders.sync(store)
+        KeylessProviders.sync(store, healthStore)
         mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) }
     }
     val scope = rememberCoroutineScope()
@@ -241,34 +242,37 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                 }
                 OutlinedButton(
                     onClick = {
+                        if (!KeylessNetwork.isOnline(context)) {
+                            keylessReport = "Нет подключения к интернету. Проверка моделей не запущена."
+                            return@OutlinedButton
+                        }
                         isCheckingKeyless = true
-                        keylessReport = "Проверяю бесплатные модели…"
+                        keylessReport = "Проверяю бесплатные модели… Это может занять до минуты."
                         scope.launch {
-                            val results = withContext(Dispatchers.IO) {
-                                runCatching { KeylessProviders.checkAll(KeylessHealthStore(context), store.listProviders()) }
-                                    .getOrElse { error -> listOf(KeylessProbeResult(ProviderConfig("", "", "", ""), "", false, error.message ?: "Ошибка проверки")) }
+                            val summary = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    KeylessProviders.sync(store, healthStore)
+                                    val result = KeylessProviders.checkAll(healthStore, store.listProviders())
+                                    KeylessProviders.sync(store, healthStore)
+                                    result
+                                }.getOrNull()
                             }
-                            isCheckingKeyless = false
-                            KeylessProviders.sync(store)
                             providers.clear()
                             providers.addAll(store.listProviders())
-                            val working = results.filter { it.success }
+                            val statuses = runCatching { healthStore.statuses(store.listProviders()) }.getOrDefault(emptyList<KeylessModelStatus>())
+                            val working = statuses.filter { it.state == KeylessModelState.WORKING }
                             if (defaultProviderId == null && working.isNotEmpty()) {
-                                store.setDefaultProvider(working.first().provider.id)
-                                defaultProviderId = working.first().provider.id
-                                selectedId = working.first().provider.id
+                                val id = working.first().providerId
+                                store.setDefaultProvider(id)
+                                defaultProviderId = id
+                                selectedId = id
                             }
-                            val disabled = results.filter { !it.success && it.provider.id.isNotBlank() && it.modelId.isNotBlank() }
-                            keylessReport = buildString {
-                                if (working.isEmpty()) {
-                                    append("Ни одна бесплатная модель не ответила. Попробуйте позже.")
-                                } else {
-                                    append("Рабочие модели: " + working.joinToString("; ") { "${it.provider.name} · ${it.modelId}" })
-                                }
-                                if (disabled.isNotEmpty()) {
-                                    append("\nОтключены: " + disabled.joinToString("; ") { "${it.provider.name} · ${it.modelId}" })
-                                }
+                            keylessReport = if (summary == null) {
+                                "Не удалось выполнить проверку. Попробуйте позже."
+                            } else {
+                                KeylessModelReport.report(statuses)
                             }
+                            isCheckingKeyless = false
                         }
                         // The coroutine above updates the state when it finishes.
                     },

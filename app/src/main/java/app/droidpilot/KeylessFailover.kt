@@ -16,7 +16,7 @@ object KeylessFailover {
 
     /**
      * Model order for one provider: selected model, then the last working model,
-     * then the remaining models. Models with a recent failure go last.
+     * then the remaining models. Models with a recent failure or a disabled status go last.
      */
     fun orderedModels(
         provider: ProviderConfig,
@@ -31,13 +31,24 @@ object KeylessFailover {
         return healthy + failed
     }
 
-    /** Selected provider first; keyless providers can use the other enabled keyless providers. */
-    fun providers(selected: ProviderConfig?, allProviders: List<ProviderConfig>): List<ProviderConfig> {
+    /**
+     * Selected provider first; keyless providers can use the other enabled keyless providers.
+     * Providers that do not answer go after the working ones.
+     */
+    fun providers(
+        selected: ProviderConfig?,
+        allProviders: List<ProviderConfig>,
+        downProviderIds: Set<String> = emptySet()
+    ): List<ProviderConfig> {
         if (selected == null) return emptyList()
         if (!selected.keyless) return listOf(selected)
         val enabledKeyless = allProviders
             .filter { it.enabled && it.keyless }
-            .sortedBy { KeylessProviderCatalog.order(it.id) }
+            .sortedWith(
+                compareBy<ProviderConfig> { it.id in downProviderIds }
+                    .thenBy { KeylessProviderCatalog.order(it.id) }
+            )
+        if (selected.id in downProviderIds) return enabledKeyless
         return listOf(selected) + enabledKeyless.filterNot { it.id == selected.id }
     }
 
@@ -46,10 +57,11 @@ object KeylessFailover {
         selectedModelId: String,
         allProviders: List<ProviderConfig>,
         preferredModelIds: Map<String, String>,
-        failedModelIds: Map<String, Set<String>>
+        failedModelIds: Map<String, Set<String>>,
+        downProviderIds: Set<String> = emptySet()
     ): List<ProviderCandidate> {
         val result = mutableListOf<ProviderCandidate>()
-        for (provider in providers(selected, allProviders)) {
+        for (provider in providers(selected, allProviders, downProviderIds)) {
             val models = orderedModels(
                 provider,
                 if (provider.id == selected?.id) selectedModelId else null,

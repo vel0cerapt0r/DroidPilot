@@ -85,8 +85,9 @@ fun ChatScreen(
     val localModelStore = remember(context) { LocalModelStore(context) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val keylessHealthStore = remember(context) { KeylessHealthStore(context) }
     val configuredProviders = remember(store) {
-        KeylessProviders.sync(store)
+        KeylessProviders.sync(store, keylessHealthStore)
         mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) }
     }
     val initialLocalModel = remember { localModelStore.selectedId()?.let { id -> localModelStore.listInstalled().firstOrNull { it.id == id } } }
@@ -103,11 +104,43 @@ fun ChatScreen(
     var showTaskPreview by remember { mutableStateOf(false) }
     var attachmentMenuExpanded by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    val keylessHealthStore = remember(context) { KeylessHealthStore(context) }
     var keylessStatuses by remember { mutableStateOf(emptyList<KeylessModelStatus>()) }
+    var keylessLastCheckAt by remember { mutableStateOf<Long?>(null) }
+    var keylessNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    var isCheckingKeyless by remember { mutableStateOf(false) }
+    var showKeylessDetails by remember { mutableStateOf(false) }
     fun refreshKeylessStatuses() {
         val catalog = store.listProviders()
         keylessStatuses = runCatching { keylessHealthStore.statuses(catalog) }.getOrDefault(keylessStatuses)
+        keylessLastCheckAt = runCatching { keylessHealthStore.lastCheckAt() }.getOrNull()
+        keylessNow = System.currentTimeMillis()
+    }
+    fun reloadKeylessProviders() {
+        runCatching {
+            configuredProviders.clear()
+            configuredProviders.addAll(store.listProviders())
+        }
+    }
+    fun startKeylessCheck() {
+        if (isCheckingKeyless) return
+        if (!KeylessNetwork.isOnline(context)) {
+            status = "Нет подключения к интернету. Проверка моделей не запущена."
+            return
+        }
+        isCheckingKeyless = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    KeylessProviders.sync(store, keylessHealthStore)
+                    KeylessProviders.checkAll(keylessHealthStore, store.listProviders())
+                    KeylessProviders.sync(store, keylessHealthStore)
+                }
+            }
+            reloadKeylessProviders()
+            isCheckingKeyless = false
+            refreshKeylessStatuses()
+            status = "Проверка бесплатных моделей завершена"
+        }
     }
     val generatedFileStore = remember(context) { GeneratedFileStore(context) }
     var previewFile by remember { mutableStateOf<GeneratedFileRef?>(null) }
@@ -440,13 +473,21 @@ fun ChatScreen(
     }
 
     LaunchedEffect(Unit) {
-        // Checks all keyless models once a day in the background.
+        // Checks all keyless models once a day in the background. Without the Internet the check waits.
         runCatching {
             withContext(Dispatchers.IO) {
-                KeylessProviders.sync(store)
-                KeylessProviders.dailyCheckIfDue(keylessHealthStore, store.listProviders())
+                KeylessProviders.sync(store, keylessHealthStore)
+                if (KeylessNetwork.isOnline(context)) {
+                    KeylessProviders.dailyCheckIfDue(
+                        keylessHealthStore,
+                        store.listProviders(),
+                        unmetered = KeylessNetwork.isUnmetered(context)
+                    )
+                }
+                KeylessProviders.sync(store, keylessHealthStore)
             }
         }
+        reloadKeylessProviders()
         refreshKeylessStatuses()
     }
 
@@ -641,7 +682,8 @@ fun ChatScreen(
                         selectedModelForRequest,
                         catalog,
                         healthStore.preferredModels(catalog),
-                        healthStore.failedModels(catalog, now)
+                        healthStore.failedModels(catalog, now),
+                        healthStore.providerDownIds(catalog)
                     )
                     var outcome = ChatApiResult(false, message = "Не выбран активный провайдер")
                     var chosen: ProviderCandidate? = null
@@ -707,7 +749,9 @@ fun ChatScreen(
                             outcome = attempt
                             break
                         }
-                        healthStore.markFailed(provider.id, candidate.modelId)
+                        // A broken model is marked disabled; a network or timeout error only cools down.
+                        if (attempt.modelFailure) healthStore.markFailed(provider.id, candidate.modelId)
+                        else healthStore.markTransientFailure(provider.id, candidate.modelId)
                         outcome = attempt
                     }
                     Triple(outcome, chosen?.provider, chosen?.modelId)
@@ -1299,8 +1343,14 @@ fun ChatScreen(
                                         .firstOrNull { it.providerId == provider.id && it.modelId == model }
                                         ?.state
                                     val stateLabel = when (modelState) {
-                                        KeylessModelState.WORKING -> " · работает"
+                                        KeylessModelState.WORKING -> {
+                                            val speed = KeylessModelReport.formatSpeed(
+                                                keylessStatuses.firstOrNull { it.providerId == provider.id && it.modelId == model }?.latencyMs
+                                            )
+                                            " · работает" + if (speed.isBlank()) "" else ", $speed"
+                                        }
                                         KeylessModelState.DISABLED -> " · отключена"
+                                        KeylessModelState.PROVIDER_DOWN -> " · провайдер не отвечает"
                                         else -> ""
                                     }
                                     DropdownMenuItem(text = { Text(model + stateLabel) }, onClick = {
@@ -1343,12 +1393,29 @@ fun ChatScreen(
                     }
                 }
                 if (!localMode && keylessStatuses.isNotEmpty()) {
-                    Text(
-                        "Бесплатные модели: " + KeylessModelReport.summary(keylessStatuses),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
+                    Column(Modifier.padding(horizontal = 5.dp, vertical = 2.dp)) {
+                        Text(
+                            "Бесплатные модели: " + if (isCheckingKeyless) "проверяю…"
+                            else KeylessModelReport.summary(keylessStatuses, keylessLastCheckAt, keylessNow),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { showKeylessDetails = !showKeylessDetails }
+                        )
+                        if (showKeylessDetails) {
+                            Text(
+                                KeylessModelReport.details(keylessStatuses),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = { startKeylessCheck() },
+                                enabled = !isCheckingKeyless,
+                                contentPadding = PaddingValues(horizontal = 0.dp)
+                            ) {
+                                Text(if (isCheckingKeyless) "Проверяю…" else "Проверить сейчас", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                 }
             }
         }

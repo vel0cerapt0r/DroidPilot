@@ -67,6 +67,40 @@ class KeylessFailoverTest {
     }
 
     @Test
+    fun disabledModelsGoLastAmongCandidates() {
+        val kilo = provider("keyless-kilo", "https://ai-gateway.kilo.ai/api/v1", listOf("kilo-auto/free", "kilo-auto/small"))
+        val candidates = KeylessFailover.candidates(
+            selected = kilo,
+            selectedModelId = "kilo-auto/free",
+            allProviders = listOf(kilo),
+            preferredModelIds = emptyMap(),
+            failedModelIds = mapOf("keyless-kilo" to setOf("kilo-auto/free"))
+        )
+        assertEquals(listOf("kilo-auto/small", "kilo-auto/free"), candidates.map { it.modelId })
+    }
+
+    @Test
+    fun downProviderGoesAfterWorkingProviders() {
+        val pollinations = provider("keyless-pollinations", "https://text.pollinations.ai/openai", listOf("openai-fast"))
+        val flm = provider("keyless-flm", "https://flm.stonech.at/v1", listOf("auto"))
+        val candidates = KeylessFailover.candidates(
+            selected = pollinations,
+            selectedModelId = "openai-fast",
+            allProviders = listOf(pollinations, flm),
+            preferredModelIds = emptyMap(),
+            failedModelIds = emptyMap(),
+            downProviderIds = setOf("keyless-pollinations")
+        )
+        assertEquals(listOf("keyless-flm", "keyless-pollinations"), candidates.map { it.provider.id })
+        val healthy = KeylessFailover.providers(
+            selected = pollinations,
+            allProviders = listOf(pollinations, flm),
+            downProviderIds = setOf("keyless-pollinations")
+        )
+        assertEquals(listOf("keyless-flm", "keyless-pollinations"), healthy.map { it.id })
+    }
+
+    @Test
     fun cooldownExpires() {
         val now = 1_000_000L
         assertTrue(KeylessFailover.isInCooldown(now - 1000L, now))

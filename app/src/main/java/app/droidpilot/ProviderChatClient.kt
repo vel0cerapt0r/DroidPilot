@@ -16,7 +16,8 @@ data class ChatApiResult(
     val generatedFiles: List<GeneratedFileRef> = emptyList(),
     val toolResults: List<String> = emptyList(),
     val pythonExecutions: List<PythonExecutionPreview> = emptyList(),
-    val stopped: Boolean = false
+    val stopped: Boolean = false,
+    val modelFailure: Boolean = false
 )
 
 data class PythonExecutionPreview(
@@ -100,7 +101,7 @@ object ProviderChatClient {
                     stopped = true
                 )
             }
-            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList())
+            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList(), modelFailure = response.modelFailure)
             val parsedTurn = response.turn ?: runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
@@ -148,7 +149,7 @@ object ProviderChatClient {
 
             if (turn.toolCalls.isEmpty()) {
                 val answer = turn.content?.takeIf { it.isNotBlank() }
-                    ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList())
+                    ?: return ChatApiResult(false, message = "Провайдер вернул пустой ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), modelFailure = true)
                 return ChatApiResult(
                     true,
                     assistantText = answer,
@@ -230,7 +231,8 @@ object ProviderChatClient {
         val status: Int? = null,
         val turn: ChatAssistantTurn? = null,
         val cancelled: Boolean = false,
-        val retryable: Boolean = false
+        val retryable: Boolean = false,
+        val modelFailure: Boolean = false
     )
 
     private fun post(
@@ -311,7 +313,8 @@ object ProviderChatClient {
                     body = responseBody,
                     message = providerHttpErrorMessage(status, responseBody, endpoint),
                     status = status,
-                    retryable = shouldRetryHttpStatus(status)
+                    retryable = shouldRetryHttpStatus(status),
+                    modelFailure = KeylessFailureRules.isModelFailureStatus(status)
                 )
             }
             if (!streaming) {
