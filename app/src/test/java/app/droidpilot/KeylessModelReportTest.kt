@@ -153,7 +153,7 @@ class KeylessModelReportTest {
 
     @Test
     fun agoText() {
-        val now = 100_000_000L
+        val now = 10_000_000_000L
         assertEquals("ещё не проверялось", KeylessModelReport.ago(null, now))
         assertEquals("только что", KeylessModelReport.ago(now - 30_000L, now))
         assertEquals("5 мин назад", KeylessModelReport.ago(now - 5 * 60_000L, now))
