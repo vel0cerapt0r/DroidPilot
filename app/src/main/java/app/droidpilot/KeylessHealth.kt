@@ -145,14 +145,14 @@ class KeylessHealthStore(context: Context) {
     fun failedModelIds(providers: List<ProviderConfig>): Map<String, Set<String>> =
         providers.associate { provider ->
             provider.id to provider.modelIds
-                .filter { model -> preferences.contains("failed_${provider.id}_$modelId") }
+                .filter { model -> preferences.contains("failed_${provider.id}_$model") }
                 .toSet()
         }
 
     fun workingModelIds(providers: List<ProviderConfig>): Map<String, Set<String>> =
         providers.associate { provider ->
             provider.id to provider.modelIds
-                .filter { model -> preferences.getBoolean("ok_${provider.id}_$modelId", false) }
+                .filter { model -> preferences.getBoolean("ok_${provider.id}_$model", false) }
                 .toSet()
         }
 
