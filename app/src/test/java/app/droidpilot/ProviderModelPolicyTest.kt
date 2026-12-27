@@ -73,6 +73,15 @@ class ProviderModelPolicyTest {
     }
 
     @Test
+    fun putsImageModelsBeforeOtherModels() {
+        val (imageModels, otherModels) = ProviderModelPolicy.partitionImageModels(
+            listOf("gpt-4.1", "gpt-image-1", "claude-3", "dall-e-3", "flux-pro", "imagen-3", "text-embedding-3")
+        )
+        assertEquals(listOf("gpt-image-1", "dall-e-3", "flux-pro", "imagen-3"), imageModels)
+        assertEquals(listOf("gpt-4.1", "claude-3", "text-embedding-3"), otherModels)
+    }
+
+    @Test
     fun imageEndpointsAreDerivedFromProviderBaseUrl() {
         assertEquals(
             "https://api.example.com/v1/images/generations",

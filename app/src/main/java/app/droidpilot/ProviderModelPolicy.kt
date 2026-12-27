@@ -19,6 +19,22 @@ object ProviderModelPolicy {
     fun selectVisible(selected: List<String>, visible: List<String>): List<String> =
         normalizeModelIds(selected + visible)
 
+    private val IMAGE_MODEL_KEYWORDS = listOf(
+        "image", "dall-e", "dalle", "flux", "imagen", "stable-diffusion", "sdxl",
+        "ideogram", "recraft", "seedream", "midjourney", "kolors"
+    )
+
+    fun isImageModel(modelId: String): Boolean {
+        val id = modelId.lowercase()
+        return IMAGE_MODEL_KEYWORDS.any { it in id }
+    }
+
+    /** Splits model IDs into image generation models first and all other models second. */
+    fun partitionImageModels(values: List<String>): Pair<List<String>, List<String>> {
+        val (imageModels, otherModels) = normalizeModelIds(values).partition(::isImageModel)
+        return imageModels to otherModels
+    }
+
     /** Image model from provider settings, else the active chat model, else the provider's first model. */
     fun resolveImageModel(configuredImageModelId: String?, activeModelId: String?, fallbackModelId: String): String =
         configuredImageModelId?.trim()?.takeIf(String::isNotEmpty)

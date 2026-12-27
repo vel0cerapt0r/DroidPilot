@@ -68,6 +68,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var imageModelId by remember { mutableStateOf("") }
     var imageModelMenuExpanded by remember { mutableStateOf(false) }
     var imageModelSearch by remember { mutableStateOf("") }
+    var imageModelsShowOthers by remember { mutableStateOf(false) }
     var inputPriceText by remember { mutableStateOf("") }
     var outputPriceText by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
@@ -328,8 +329,10 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             }
             DropdownMenu(expanded = imageModelMenuExpanded, onDismissRequest = { imageModelMenuExpanded = false }) {
                 val query = imageModelSearch.trim()
-                val visibleImageModels = ProviderModelPolicy.normalizeModelIds(availableModelIds.toList())
+                val matchingModels = ProviderModelPolicy.normalizeModelIds(availableModelIds.toList())
                     .filter { query.isEmpty() || it.contains(query, ignoreCase = true) }
+                val (visibleImageModels, otherModels) = ProviderModelPolicy.partitionImageModels(matchingModels)
+                val showOtherModels = query.isNotEmpty() || imageModelsShowOthers
                 OutlinedTextField(
                     value = imageModelSearch,
                     onValueChange = { imageModelSearch = it },
@@ -337,22 +340,53 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                     singleLine = true,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(240.dp)
                 )
-                if (visibleImageModels.isEmpty()) {
+                if (matchingModels.isEmpty()) {
                     DropdownMenuItem(
                         text = { Text(if (isLoadingModels) "Загружаю модели…" else "Модели не найдены. Укажите API-ключ и Base URL.") },
                         onClick = {},
                         enabled = false
                     )
                 } else {
-                    visibleImageModels.forEach { id ->
+                    if (visibleImageModels.isNotEmpty()) {
                         DropdownMenuItem(
-                            text = { Text(id) },
-                            onClick = {
-                                imageModelId = id
-                                imageModelMenuExpanded = false
-                                status = "Модель изображений: $id"
-                            }
+                            text = { Text("Модели для изображений", style = MaterialTheme.typography.labelMedium) },
+                            onClick = {},
+                            enabled = false
                         )
+                        visibleImageModels.forEach { id ->
+                            DropdownMenuItem(
+                                text = { Text(id) },
+                                onClick = {
+                                    imageModelId = id
+                                    imageModelMenuExpanded = false
+                                    status = "Модель изображений: $id"
+                                }
+                            )
+                        }
+                    }
+                    if (otherModels.isNotEmpty()) {
+                        if (showOtherModels) {
+                            DropdownMenuItem(
+                                text = { Text("Остальные модели", style = MaterialTheme.typography.labelMedium) },
+                                onClick = {},
+                                enabled = false
+                            )
+                            otherModels.forEach { id ->
+                                DropdownMenuItem(
+                                    text = { Text(id) },
+                                    onClick = {
+                                        imageModelId = id
+                                        imageModelMenuExpanded = false
+                                        status = "Модель изображений: $id"
+                                    }
+                                )
+                            }
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Показать остальные модели (${otherModels.size})") },
+                                onClick = { imageModelsShowOthers = true }
+                            )
+                        }
                     }
                 }
             }
