@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +66,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var isLoadingModels by remember { mutableStateOf(false) }
     var transcriptionModelId by remember { mutableStateOf("") }
     var imageModelId by remember { mutableStateOf("") }
+    var imageModelMenuExpanded by remember { mutableStateOf(false) }
+    var imageModelSearch by remember { mutableStateOf("") }
     var inputPriceText by remember { mutableStateOf("") }
     var outputPriceText by remember { mutableStateOf("") }
     var cloudflareAccountId by remember { mutableStateOf("") }
@@ -115,6 +119,39 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     }
 
     val selected = providers.firstOrNull { it.id == selectedId }
+
+    fun loadModels() {
+        val providerId = editingProviderId
+        isLoadingModels = true
+        status = "Запрашиваю список моделей…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val key = apiKey.trim().takeIf { it.isNotBlank() }
+                        ?: providerId?.let(store::readApiKey)
+                        ?: error("Укажите API-ключ")
+                    val temporary = ProviderConfig(
+                        name = name.ifBlank { "Provider" },
+                        baseUrl = baseUrl.trim(),
+                        modelId = modelId.trim().ifBlank { "pending-model" },
+                        apiFormat = apiFormat
+                    )
+                    ProviderModelDiscovery.fetch(temporary, key)
+                }
+            }
+            isLoadingModels = false
+            result.onSuccess { discovered ->
+                if (discovered.isEmpty()) {
+                    status = "Сервер ответил, но список моделей пуст. Можно добавить ID вручную."
+                } else {
+                    val merged = ProviderModelPolicy.mergeModelIds(modelIds.toList(), discovered)
+                    availableModelIds.clear()
+                    availableModelIds.addAll(merged)
+                    status = "Получено моделей: ${discovered.size}. Выберите их в списке моделей или в списке моделей изображений."
+                }
+            }.onFailure { status = "Не удалось получить модели: ${it.message}" }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -234,38 +271,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             OutlinedButton(
                 modifier = Modifier.weight(1f),
                 enabled = !isLoadingModels,
-                onClick = {
-                    val providerId = editingProviderId
-                    isLoadingModels = true
-                    status = "Запрашиваю список моделей…"
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val key = apiKey.trim().takeIf { it.isNotBlank() }
-                                    ?: providerId?.let(store::readApiKey)
-                                    ?: error("Укажите API-ключ")
-                                val temporary = ProviderConfig(
-                                    name = name.ifBlank { "Provider" },
-                                    baseUrl = baseUrl.trim(),
-                                    modelId = modelId.trim().ifBlank { "pending-model" },
-                                    apiFormat = apiFormat
-                                )
-                                ProviderModelDiscovery.fetch(temporary, key)
-                            }
-                        }
-                        isLoadingModels = false
-                        result.onSuccess { discovered ->
-                            if (discovered.isEmpty()) {
-                                status = "Сервер ответил, но список моделей пуст. Можно добавить ID вручную."
-                            } else {
-                                val merged = ProviderModelPolicy.mergeModelIds(modelIds.toList(), discovered)
-                                availableModelIds.clear()
-                                availableModelIds.addAll(merged)
-                                status = "Получено моделей: ${discovered.size}. Отметьте нужные в списке моделей."
-                            }
-                        }.onFailure { status = "Не удалось получить модели: ${it.message}" }
-                    }
-                }
+                onClick = { loadModels() }
             ) {
                 if (isLoadingModels) CircularProgressIndicator(modifier = Modifier.height(16.dp), strokeWidth = 2.dp)
                 else Text("Получить модели")
@@ -307,6 +313,50 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             supportingText = { Text("OpenAI-compatible /images/generations. Если пусто, берётся выбранная модель чата.") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Box {
+            OutlinedButton(
+                onClick = {
+                    imageModelSearch = ""
+                    imageModelMenuExpanded = true
+                    if (availableModelIds.isEmpty() && !isLoadingModels) loadModels()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isLoadingModels
+            ) {
+                if (isLoadingModels) CircularProgressIndicator(modifier = Modifier.height(16.dp), strokeWidth = 2.dp)
+                else Text("Выбрать модель изображений из списка")
+            }
+            DropdownMenu(expanded = imageModelMenuExpanded, onDismissRequest = { imageModelMenuExpanded = false }) {
+                val query = imageModelSearch.trim()
+                val visibleImageModels = ProviderModelPolicy.normalizeModelIds(availableModelIds.toList())
+                    .filter { query.isEmpty() || it.contains(query, ignoreCase = true) }
+                OutlinedTextField(
+                    value = imageModelSearch,
+                    onValueChange = { imageModelSearch = it },
+                    label = { Text("Поиск моделей") },
+                    singleLine = true,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(240.dp)
+                )
+                if (visibleImageModels.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(if (isLoadingModels) "Загружаю модели…" else "Модели не найдены. Укажите API-ключ и Base URL.") },
+                        onClick = {},
+                        enabled = false
+                    )
+                } else {
+                    visibleImageModels.forEach { id ->
+                        DropdownMenuItem(
+                            text = { Text(id) },
+                            onClick = {
+                                imageModelId = id
+                                imageModelMenuExpanded = false
+                                status = "Модель изображений: $id"
+                            }
+                        )
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = inputPriceText,
@@ -395,6 +445,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             draftModelIds.clear()
                             transcriptionModelId = ""
                             imageModelId = ""
+                            imageModelMenuExpanded = false
                             inputPriceText = ""
                             outputPriceText = ""
                             cloudflareAccountId = ""
@@ -412,7 +463,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                 editingProviderId = null
                 name = ""; baseUrl = "https://api.openai.com/v1"; modelId = ""; modelIds.clear(); availableModelIds.clear(); draftModelIds.clear()
                 transcriptionModelId = ""; cloudflareAccountId = ""; apiKey = ""; apiFormat = ProviderApiFormat.OPENAI
-                imageModelId = ""; inputPriceText = ""; outputPriceText = ""
+                imageModelId = ""; imageModelMenuExpanded = false; inputPriceText = ""; outputPriceText = ""
                 validationMessage = null
             }) { Text("Отменить редактирование") }
         }
