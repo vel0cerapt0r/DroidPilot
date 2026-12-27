@@ -193,6 +193,11 @@ class ModelDownloadService : Service() {
     }
 
     override fun onDestroy() {
+        // If the service is destroyed before the download finishes, do not leave the
+        // manager stuck in the running state: it would block every new download.
+        if (ModelDownloadManager.state?.running == true) {
+            ModelDownloadManager.update { it.copy(running = false, error = "Загрузка прервана") }
+        }
         scope.cancel()
         super.onDestroy()
     }

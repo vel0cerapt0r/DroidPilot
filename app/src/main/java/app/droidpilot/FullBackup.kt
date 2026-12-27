@@ -132,6 +132,9 @@ object FullBackupManager {
         val appSettings = extra.get("appSettings")?.takeIf { it.isJsonObject }?.asJsonObject
         val phoneControl = extra.get("phoneControl")?.takeIf { it.isJsonObject }?.asJsonObject
         val usage = extra.get("usage")?.asString
+        // Decode the chats too, so a damaged backup fails before anything on the device changes.
+        require((conversations?.size ?: 0) <= 1_000) { "Слишком много чатов в резервной копии" }
+        conversations?.forEach { ChatHistoryCodec.decode(it) }
         ProviderStore(context).importBackup(providerBackup, password)
         instructions?.let { InstructionStore(context).importRaw(it) }
         plugins?.let { PluginStore(context).importRaw(it) }

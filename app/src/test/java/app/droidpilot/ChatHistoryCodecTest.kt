@@ -30,6 +30,27 @@ class ChatHistoryCodecTest {
     }
 
     @Test
+    fun rejectsMessageWithoutContent() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ChatHistoryCodec.decode("""{"id":"chat-1","title":"Битый чат","updatedAt":1,"messages":[{"role":"user"}]}""")
+        }
+    }
+
+    @Test
+    fun rejectsMessageWithNonStringRole() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ChatHistoryCodec.decode("""{"id":"chat-1","title":"Битый чат","updatedAt":1,"messages":[{"role":1,"content":"Привет"}]}""")
+        }
+    }
+
+    @Test
+    fun rejectsNullAttachmentList() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ChatHistoryCodec.decode("""{"id":"chat-1","title":"Битый чат","updatedAt":1,"messages":[{"role":"user","content":"Привет","attachments":null}]}""")
+        }
+    }
+
+    @Test
     fun rejectsOversizedConversation() {
         assertThrows(IllegalArgumentException::class.java) {
             ChatHistoryCodec.decode(" ".repeat(64 * 1024 * 1024 + 1))

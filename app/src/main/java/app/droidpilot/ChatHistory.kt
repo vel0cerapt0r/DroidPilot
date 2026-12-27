@@ -33,6 +33,19 @@ object ChatHistoryCodec {
             "Conversation ID is missing"
         }
         require(root.has("messages") && root.get("messages").isJsonArray) { "Conversation messages are missing" }
+        root.getAsJsonArray("messages").forEach { element ->
+            require(element.isJsonObject) { "Conversation message must be an object" }
+            val message = element.asJsonObject
+            require(message.get("role")?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive?.isString == true) {
+                "Conversation message role is missing"
+            }
+            require(message.get("content")?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive?.isString == true) {
+                "Conversation message content is missing"
+            }
+            listOf("attachments", "generatedFiles", "toolCalls").forEach { field ->
+                require(!message.has(field) || message.get(field).isJsonArray) { "Conversation message field $field is invalid" }
+            }
+        }
         val conversation = try {
             gson.fromJson(encoded, ChatConversation::class.java)
         } catch (error: JsonParseException) {
@@ -91,7 +104,11 @@ class ChatHistoryStore(context: Context) {
         val safeId = id.replace(Regex("[^A-Za-z0-9_-]"), "")
         require(safeId.isNotBlank() && safeId == id) { "Invalid conversation ID" }
         val existing = list().firstOrNull { it.id == id } ?: return
-        save(existing.copy(pinned = pinned))
+        // Write directly: save() keeps the stored pin so chat autosave does not lose it,
+        // which would make unpinning impossible.
+        val temporary = File(directory, "$safeId.json.tmp")
+        temporary.writeText(ChatHistoryCodec.encode(existing.copy(pinned = pinned)), Charsets.UTF_8)
+        check(temporary.renameTo(File(directory, "$safeId.json"))) { "Unable to save conversation" }
     }
 
     /** Exports all chats as one JSON array; each element is a full conversation object. */

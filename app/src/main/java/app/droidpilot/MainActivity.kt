@@ -1,6 +1,7 @@
 package app.droidpilot
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -75,20 +76,25 @@ private fun DroidPilotApp() {
     val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    val data = ChatHistoryStore(context).exportAll()
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
+                        val data = ChatHistoryStore(context).exportAll()
                         context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(data) }
                             ?: error("Не удалось открыть файл для записи")
                     }
                 }
+                val message = result.fold(
+                    onSuccess = { "История чатов экспортирована" },
+                    onFailure = { "Не удалось экспортировать историю: ${it.message}" }
+                )
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
     }
     val historyImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
                             val output = java.io.ByteArrayOutputStream()
@@ -107,6 +113,11 @@ private fun DroidPilotApp() {
                     }
                 }
                 historyItems = withContext(Dispatchers.IO) { ChatHistoryStore(context).list() }
+                val message = result.fold(
+                    onSuccess = { "Импортировано чатов: $it" },
+                    onFailure = { "Не удалось импортировать историю: ${it.message}" }
+                )
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }
