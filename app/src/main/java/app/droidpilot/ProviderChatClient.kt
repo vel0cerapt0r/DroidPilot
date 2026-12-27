@@ -17,7 +17,8 @@ data class ChatApiResult(
     val toolResults: List<String> = emptyList(),
     val pythonExecutions: List<PythonExecutionPreview> = emptyList(),
     val stopped: Boolean = false,
-    val modelFailure: Boolean = false
+    val modelFailure: Boolean = false,
+    val retryAfterMs: Long? = null
 )
 
 data class PythonExecutionPreview(
@@ -101,7 +102,7 @@ object ProviderChatClient {
                     stopped = true
                 )
             }
-            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList(), modelFailure = response.modelFailure)
+            if (!response.success) return ChatApiResult(false, message = response.message, generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList(), pythonExecutions = pythonExecutions.toList(), modelFailure = response.modelFailure, retryAfterMs = response.retryAfterMs)
             val parsedTurn = response.turn ?: runCatching {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) AnthropicMessagesCodec.parseAssistantTurn(response.body.orEmpty())
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
@@ -232,7 +233,8 @@ object ProviderChatClient {
         val turn: ChatAssistantTurn? = null,
         val cancelled: Boolean = false,
         val retryable: Boolean = false,
-        val modelFailure: Boolean = false
+        val modelFailure: Boolean = false,
+        val retryAfterMs: Long? = null
     )
 
     private fun post(
@@ -292,7 +294,7 @@ object ProviderChatClient {
             connection = (URL(baseUrl.trimEnd('/') + endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
-                readTimeout = if (streaming) 120_000 else 90_000
+                readTimeout = if (streaming) 30_000 else 90_000
                 doOutput = true
                 if (anthropic) {
                     setRequestProperty("x-api-key", apiKey)
@@ -308,13 +310,15 @@ object ProviderChatClient {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val responseBody = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val retryAfter = parseRetryAfterMs(connection.getHeaderField("Retry-After"))
                 return HttpResult(
                     false,
                     body = responseBody,
                     message = providerHttpErrorMessage(status, responseBody, endpoint),
                     status = status,
                     retryable = shouldRetryHttpStatus(status),
-                    modelFailure = KeylessFailureRules.isModelFailureStatus(status)
+                    modelFailure = KeylessFailureRules.isModelFailureStatus(status),
+                    retryAfterMs = retryAfter
                 )
             }
             if (!streaming) {
@@ -335,6 +339,7 @@ object ProviderChatClient {
                     event = null
                     if (!delta.isNullOrEmpty()) {
                         emitted = true
+                        connection?.readTimeout = 120_000
                         onTextDelta?.invoke(delta)
                     }
                 }
@@ -406,6 +411,17 @@ internal fun shouldRetryWithAutomaticToolChoice(status: Int?, responseBody: Stri
 
 internal fun shouldRetryWithoutTools(status: Int?, hasTools: Boolean, alreadyRetried: Boolean): Boolean =
     status == 400 && hasTools && !alreadyRetried
+
+internal fun parseRetryAfterMs(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    val seconds = value.trim().toLongOrNull()
+    if (seconds != null) return seconds * 1000L
+    return runCatching {
+        val date = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US).parse(value.trim())
+        val diff = (date?.time ?: 0L) - System.currentTimeMillis()
+        if (diff > 0) diff else null
+    }.getOrNull()
+}
 
 internal fun shouldRetryWithoutReasoning(status: Int?, responseBody: String?, level: ReasoningLevel): Boolean {
     if (status != 400 || level == ReasoningLevel.AUTO) return false

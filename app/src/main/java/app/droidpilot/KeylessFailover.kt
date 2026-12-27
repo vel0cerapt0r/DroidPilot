@@ -38,17 +38,20 @@ object KeylessFailover {
     fun providers(
         selected: ProviderConfig?,
         allProviders: List<ProviderConfig>,
-        downProviderIds: Set<String> = emptySet()
+        downProviderIds: Set<String> = emptySet(),
+        circuitOpenProviderIds: Set<String> = emptySet()
     ): List<ProviderConfig> {
         if (selected == null) return emptyList()
         if (!selected.keyless) return listOf(selected)
+        val combinedDown = downProviderIds + circuitOpenProviderIds
         val enabledKeyless = allProviders
             .filter { it.enabled && it.keyless }
             .sortedWith(
-                compareBy<ProviderConfig> { it.id in downProviderIds }
+                compareBy<ProviderConfig> { it.id in combinedDown }
+                    .thenBy { it.inputPricePerMillion + it.outputPricePerMillion }
                     .thenBy { KeylessProviderCatalog.order(it.id) }
             )
-        if (selected.id in downProviderIds) return enabledKeyless
+        if (selected.id in combinedDown) return enabledKeyless
         return listOf(selected) + enabledKeyless.filterNot { it.id == selected.id }
     }
 
@@ -58,10 +61,11 @@ object KeylessFailover {
         allProviders: List<ProviderConfig>,
         preferredModelIds: Map<String, String>,
         failedModelIds: Map<String, Set<String>>,
-        downProviderIds: Set<String> = emptySet()
+        downProviderIds: Set<String> = emptySet(),
+        circuitOpenProviderIds: Set<String> = emptySet()
     ): List<ProviderCandidate> {
         val result = mutableListOf<ProviderCandidate>()
-        for (provider in providers(selected, allProviders, downProviderIds)) {
+        for (provider in providers(selected, allProviders, downProviderIds, circuitOpenProviderIds)) {
             val models = orderedModels(
                 provider,
                 if (provider.id == selected?.id) selectedModelId else null,

@@ -116,6 +116,7 @@ object FullBackupManager {
                 ChatHistoryStore(context).list().forEach { add(ChatHistoryCodec.encode(it)) }
             })
             addProperty("usage", UsageStore(context).exportRaw())
+            add("keylessHealth", KeylessHealthStore(context).exportJson())
         }
         val providerBackup = ProviderStore(context).exportBackup(password)
         return FullBackupCodec.encode(extra, providerBackup, password)
@@ -132,6 +133,7 @@ object FullBackupManager {
         val appSettings = extra.get("appSettings")?.takeIf { it.isJsonObject }?.asJsonObject
         val phoneControl = extra.get("phoneControl")?.takeIf { it.isJsonObject }?.asJsonObject
         val usage = extra.get("usage")?.asString
+        val keylessHealth = extra.get("keylessHealth")?.takeIf { it.isJsonObject }?.asJsonObject
         // Decode the chats too, so a damaged backup fails before anything on the device changes.
         require((conversations?.size ?: 0) <= 1_000) { "Слишком много чатов в резервной копии" }
         conversations?.forEach { ChatHistoryCodec.decode(it) }
@@ -143,6 +145,7 @@ object FullBackupManager {
         appSettings?.let { applyAppSettings(context, it) }
         phoneControl?.let { applyPhoneControl(context, it) }
         usage?.let { UsageStore(context).importRaw(it) }
+        keylessHealth?.let { KeylessHealthStore(context).importJson(it) }
         return "Восстановлено: провайдеры, инструкции, плагины, настройки, чаты (${conversations?.size ?: 0}) и история расходов."
     }
 

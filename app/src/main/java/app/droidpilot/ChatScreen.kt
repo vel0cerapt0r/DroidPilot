@@ -98,6 +98,9 @@ fun ChatScreen(
     var providerMenuExpanded by remember { mutableStateOf(false) }
     var chatModelMenuExpanded by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    var lastSuccessfulAnswer by remember { mutableStateOf<String?>(null) }
+    var lastChosenProviderId by remember { mutableStateOf<String?>(null) }
+    var lastChosenModelId by remember { mutableStateOf<String?>(null) }
     var currentConversationId by remember { mutableStateOf(ChatHistoryStore.newId()) }
     var historyItems by remember { mutableStateOf(emptyList<ChatConversation>()) }
     var historyReady by remember { mutableStateOf(false) }
@@ -110,6 +113,7 @@ fun ChatScreen(
     var isCheckingKeyless by remember { mutableStateOf(false) }
     var keylessCheckProgress by remember { mutableStateOf<String?>(null) }
     val keylessCancelFlag = remember { AtomicBoolean(false) }
+    val keylessSendSemaphore = remember { java.util.concurrent.Semaphore(2) }
     var showKeylessDetails by remember { mutableStateOf(false) }
     fun refreshKeylessStatuses() {
         val catalog = store.listProviders()
@@ -707,14 +711,27 @@ fun ChatScreen(
                     val healthStore = keylessHealthStore
                     val now = System.currentTimeMillis()
                     val catalog = if (primary != null && configuredProviders.none { it.id == primary.id }) configuredProviders + primary else configuredProviders.toList()
-                    val candidates = KeylessFailover.candidates(
+                    val requiresVision = userAttachments.any { it.mimeType.startsWith("image/") }
+                    val candidatesRaw = KeylessFailover.candidates(
                         primary,
                         selectedModelForRequest,
                         catalog,
                         healthStore.preferredModels(catalog),
                         healthStore.failedModels(catalog, now),
-                        healthStore.providerDownIds(catalog)
+                        healthStore.providerDownIds(catalog),
+                        healthStore.circuitOpenProviderIds(catalog)
                     )
+                    val codeTask = userText.contains("код", ignoreCase = true) || userText.contains("python", ignoreCase = true) || userText.contains("скрипт", ignoreCase = true)
+                    val visionFiltered = if (!requiresVision) candidatesRaw else {
+                        val filtered = candidatesRaw.filter { c ->
+                            val id = c.modelId.lowercase()
+                            "vision" in id || "image" in id || "vl" in id
+                        }
+                        if (filtered.isEmpty()) candidatesRaw else filtered
+                    }
+                    val candidates = if (!codeTask) visionFiltered else visionFiltered.sortedByDescending { c ->
+                        healthStore.toolSupport(c.provider.id)?.get(c.modelId) == true
+                    }
                     var outcome = ChatApiResult(false, message = "Не выбран активный провайдер")
                     var chosen: ProviderCandidate? = null
                     for ((index, candidate) in candidates.withIndex()) {
@@ -736,6 +753,7 @@ fun ChatScreen(
                                 }
                             }
                         }
+                        if (provider.keyless) keylessSendSemaphore.acquire()
                         val attempt = ProviderChatClient.send(
                             provider.baseUrl,
                             candidate.modelId,
@@ -768,6 +786,7 @@ fun ChatScreen(
                             streamControl = control,
                             keyless = provider.keyless
                         )
+                        if (provider.keyless) keylessSendSemaphore.release()
                         if (attempt.success) {
                             chosen = candidate
                             outcome = attempt
@@ -782,6 +801,7 @@ fun ChatScreen(
                         // A broken model is marked disabled; a network or timeout error only cools down.
                         if (attempt.modelFailure) healthStore.markFailed(provider.id, candidate.modelId)
                         else healthStore.markTransientFailure(provider.id, candidate.modelId)
+                        attempt.retryAfterMs?.let { healthStore.markRateLimited(provider.id, candidate.modelId, System.currentTimeMillis() + it) }
                         outcome = attempt
                     }
                     Triple(outcome, chosen?.provider, chosen?.modelId)
@@ -794,6 +814,8 @@ fun ChatScreen(
                 val previousModelId = activeModelId
                 effectiveProvider = chosenProvider
                 effectiveModel = chosenModelId
+                lastChosenProviderId = chosenProvider.id
+                lastChosenModelId = chosenModelId
                 if (chosenProvider.id != previousProviderId || chosenModelId != previousModelId) {
                     activeProviderId = chosenProvider.id
                     activeModelId = chosenModelId
@@ -836,6 +858,9 @@ fun ChatScreen(
                 result.generatedFiles.lastOrNull()?.let { previewFile = it }
             } else if (result.assistantText != null) {
                 messages.add(ChatMessage("assistant", result.assistantText))
+                lastSuccessfulAnswer = result.assistantText
+            } else if (!result.success && lastSuccessfulAnswer != null) {
+                messages.add(ChatMessage("assistant", "Не удалось получить новый ответ. Последний успешный ответ:\n\n$lastSuccessfulAnswer"))
             } else if (!result.success && !placeholder?.content.isNullOrBlank()) {
                 messages.add(ChatMessage("assistant", placeholder!!.content))
             }
@@ -1010,6 +1035,16 @@ fun ChatScreen(
                                             },
                                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
                                         ) { Text("Повторить", style = MaterialTheme.typography.labelSmall) }
+                                    }
+                                    if (!isUser && lastChosenProviderId != null && lastChosenModelId != null) {
+                                        TextButton(
+                                            onClick = { keylessHealthStore.recordFeedback(lastChosenProviderId!!, lastChosenModelId!!, true) },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                        ) { Text("👍", style = MaterialTheme.typography.labelSmall) }
+                                        TextButton(
+                                            onClick = { keylessHealthStore.recordFeedback(lastChosenProviderId!!, lastChosenModelId!!, false) },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                        ) { Text("👎", style = MaterialTheme.typography.labelSmall) }
                                     }
                                     TextButton(
                                         onClick = { pendingDeleteMessage = index },
