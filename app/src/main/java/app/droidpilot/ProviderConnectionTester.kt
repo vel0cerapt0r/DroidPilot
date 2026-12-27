@@ -14,8 +14,8 @@ object ProviderConnectionTester {
      * Checks the provider model-list endpoint using the selected API authentication format.
      * The API key is sent only in the Authorization header and is never logged.
      */
-    fun test(baseUrl: String, apiKey: String, apiFormat: String = ProviderApiFormat.OPENAI): ProviderConnectionResult {
-        if (apiKey.isBlank()) return ProviderConnectionResult(false, null, "Не указан API-ключ")
+    fun test(baseUrl: String, apiKey: String, apiFormat: String = ProviderApiFormat.OPENAI, keyless: Boolean = false): ProviderConnectionResult {
+        if (apiKey.isBlank() && !keyless) return ProviderConnectionResult(false, null, "Не указан API-ключ")
         val endpoint = baseUrl.trimEnd('/') + "/models"
         var connection: HttpURLConnection? = null
         return try {
@@ -26,7 +26,7 @@ object ProviderConnectionTester {
                 if (apiFormat == ProviderApiFormat.ANTHROPIC) {
                     setRequestProperty("x-api-key", apiKey)
                     setRequestProperty("anthropic-version", "2023-06-01")
-                } else {
+                } else if (apiKey.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Accept", "application/json")

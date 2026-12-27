@@ -85,7 +85,10 @@ fun ChatScreen(
     val localModelStore = remember(context) { LocalModelStore(context) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val configuredProviders = remember(store) { mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) } }
+    val configuredProviders = remember(store) {
+        KeylessProviders.sync(store)
+        mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) }
+    }
     val initialLocalModel = remember { localModelStore.selectedId()?.let { id -> localModelStore.listInstalled().firstOrNull { it.id == id } } }
     var localModels by remember { mutableStateOf(localModelStore.listInstalled()) }
     var activeProviderId by remember { mutableStateOf(if (initialLocalModel != null) LOCAL_PROVIDER_ID else store.defaultProvider()?.id) }
@@ -504,11 +507,15 @@ fun ChatScreen(
         }
         val selectedProviderForRequest = configuredProviders.firstOrNull { it.id == activeProviderId && it.enabled } ?: store.defaultProvider()
         val selectedModelForRequest = activeModelId
+        var effectiveProvider = selectedProviderForRequest
+        var effectiveModel = selectedModelForRequest.ifBlank { selectedProviderForRequest?.modelId.orEmpty() }
+        var autoSwitchNote: String? = null
         val selectedLocalModel = localModels.firstOrNull { it.id == activeModelId }
         val imageGeneratorForRequest: ((String, String) -> ByteArray)? = selectedProviderForRequest
             ?.takeIf { ImageApiEndpoints.supportsImageApi(it.apiFormat) }
             ?.let { imageProvider ->
                 { prompt: String, size: String ->
+                    require(!imageProvider.keyless) { "Провайдеры без ключа не поддерживают генерацию изображений" }
                     val imageKey = store.readApiKey(imageProvider.id)
                         ?: error("Для провайдера не найден API-ключ")
                     val imageModel = ProviderModelPolicy.resolveImageModel(
@@ -527,6 +534,7 @@ fun ChatScreen(
                 it.mimeType in setOf("image/png", "image/jpeg", "image/webp") && it.dataBase64 != null
             } ?: return@run null
             val editor: (String) -> ByteArray = { prompt ->
+                require(!imageProvider.keyless) { "Провайдеры без ключа не поддерживают генерацию изображений" }
                 val imageKey = store.readApiKey(imageProvider.id)
                     ?: error("Для провайдера не найден API-ключ")
                 val imageModel = ProviderModelPolicy.resolveImageModel(
@@ -594,7 +602,7 @@ fun ChatScreen(
                 return@launch
             }
             val streamActive = AtomicBoolean(true)
-            val result = withContext(Dispatchers.IO) {
+            val (result, chosenProvider, chosenModelId) = withContext(Dispatchers.IO) {
                 runCatching {
                     val searchEvidence = if (WebSearchClient.shouldSearchAutomatically(userText)) {
                         runCatching { WebSearchClient.search(userText) }.fold(
@@ -607,45 +615,111 @@ fun ChatScreen(
                         searchEvidence?.let { add(ChatMessage("system", "Результаты встроенного веб-поиска:\n$it")) }
                         addAll(recentMessages)
                     }
-                    val activeProvider = selectedProviderForRequest
-                        ?: return@runCatching ChatApiResult(false, message = "Не выбран активный провайдер")
-                    val key = store.readApiKey(activeProvider.id)
-                    if (key.isNullOrBlank()) ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
-                    else ProviderChatClient.send(
-                        activeProvider.baseUrl,
-                        selectedModelForRequest.ifBlank { activeProvider.modelId },
-                        key,
-                        requestMessages,
-                        EmbeddedMcpRuntime(
-                            context,
-                            pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) },
-                            confirmPhoneAction = confirmPhoneAction,
-                            imageGenerator = imageGeneratorForRequest,
-                            imageEditor = imageEditorForRequest,
-                            enabledPlugins = enabledPluginIds
-                        ).protocol(),
-                        activeProvider.apiFormat,
-                        AppSettingsStore(context).read().reasoningLevel,
-                        onTextDelta = { delta ->
-                            mainHandler.post {
-                                if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
-                                    messages[placeholderIndex] = messages[placeholderIndex].copy(content = messages[placeholderIndex].content + delta)
-                                }
-                            }
-                        },
-                        onTextReset = {
+                    val primary = selectedProviderForRequest
+                    val healthStore = KeylessHealthStore(context)
+                    val now = System.currentTimeMillis()
+                    val catalog = if (primary != null && configuredProviders.none { it.id == primary.id }) configuredProviders + primary else configuredProviders.toList()
+                    val candidates = KeylessFailover.candidates(
+                        primary,
+                        selectedModelForRequest,
+                        catalog,
+                        healthStore.preferredModels(catalog),
+                        healthStore.failedModels(catalog, now)
+                    )
+                    var outcome = ChatApiResult(false, message = "Не выбран активный провайдер")
+                    var chosen: ProviderCandidate? = null
+                    for ((index, candidate) in candidates.withIndex()) {
+                        if (control.cancelled) {
+                            outcome = ChatApiResult(false, message = "Генерация остановлена", stopped = true)
+                            break
+                        }
+                        val provider = candidate.provider
+                        val key = store.readApiKey(provider.id).orEmpty()
+                        if (!provider.keyless && key.isBlank()) {
+                            outcome = ChatApiResult(false, message = "Для выбранного провайдера не найден API-ключ")
+                            break
+                        }
+                        if (index > 0) {
+                            // Clear the partial text of the failed attempt before the next model answers.
                             mainHandler.post {
                                 if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
                                     messages[placeholderIndex] = messages[placeholderIndex].copy(content = "")
                                 }
                             }
-                        },
-                        streamControl = control
-                    )
-                }.getOrElse { ChatApiResult(false, message = "Не удалось прочитать настройки провайдера") }
+                        }
+                        val attempt = ProviderChatClient.send(
+                            provider.baseUrl,
+                            candidate.modelId,
+                            key,
+                            requestMessages,
+                            EmbeddedMcpRuntime(
+                                context,
+                                pythonExecutor = { code, stdin, timeoutMs -> SandboxExecutionBridge.execute(sandboxRemote.get(), code, stdin, timeoutMs) },
+                                confirmPhoneAction = confirmPhoneAction,
+                                imageGenerator = imageGeneratorForRequest,
+                                imageEditor = imageEditorForRequest,
+                                enabledPlugins = enabledPluginIds
+                            ).protocol(),
+                            provider.apiFormat,
+                            AppSettingsStore(context).read().reasoningLevel,
+                            onTextDelta = { delta ->
+                                mainHandler.post {
+                                    if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
+                                        messages[placeholderIndex] = messages[placeholderIndex].copy(content = messages[placeholderIndex].content + delta)
+                                    }
+                                }
+                            },
+                            onTextReset = {
+                                mainHandler.post {
+                                    if (streamActive.get() && sessionState.owns(myGeneration) && placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") {
+                                        messages[placeholderIndex] = messages[placeholderIndex].copy(content = "")
+                                    }
+                                }
+                            },
+                            streamControl = control,
+                            keyless = provider.keyless
+                        )
+                        if (attempt.success) {
+                            chosen = candidate
+                            outcome = attempt
+                            healthStore.markWorking(provider.id, candidate.modelId)
+                            healthStore.clearFailed(provider.id, candidate.modelId)
+                            break
+                        }
+                        if (attempt.stopped || control.cancelled) {
+                            outcome = attempt
+                            break
+                        }
+                        healthStore.markFailed(provider.id, candidate.modelId)
+                        outcome = attempt
+                    }
+                    Triple(outcome, chosen?.provider, chosen?.modelId)
+                }.getOrElse { Triple(ChatApiResult(false, message = "Не удалось прочитать настройки провайдера"), null, null) }
             }
             streamActive.set(false)
             if (!sessionState.owns(myGeneration)) return@launch
+            if (chosenProvider != null && chosenModelId != null) {
+                val previousProviderId = activeProviderId
+                val previousModelId = activeModelId
+                effectiveProvider = chosenProvider
+                effectiveModel = chosenModelId
+                if (chosenProvider.id != previousProviderId || chosenModelId != previousModelId) {
+                    activeProviderId = chosenProvider.id
+                    activeModelId = chosenModelId
+                    activeLocalName = null
+                    val index = configuredProviders.indexOfFirst { it.id == chosenProvider.id }
+                    if (index >= 0 && configuredProviders[index].modelId != chosenModelId) {
+                        val updated = configuredProviders[index].copy(
+                            modelId = chosenModelId,
+                            modelIds = ProviderModelPolicy.normalizeModelIds(configuredProviders[index].modelIds + chosenModelId)
+                        )
+                        runCatching { store.saveProvider(updated, null) }
+                        configuredProviders[index] = updated
+                    }
+                    if (chosenProvider.id != previousProviderId) store.setDefaultProvider(chosenProvider.id)
+                    autoSwitchNote = "Автопереключение: ${chosenProvider.name} · $chosenModelId"
+                }
+            }
             val placeholder = messages.getOrNull(placeholderIndex)?.takeIf { it.role == "assistant" && placeholderIndex < messages.size }
             if (placeholderIndex < messages.size && messages[placeholderIndex].role == "assistant") messages.removeAt(placeholderIndex)
             result.pythonExecutions.forEach { execution ->
@@ -679,13 +753,13 @@ fun ChatScreen(
             val outputTokens = UsagePolicy.estimateTokens(answerForUsage)
             val used = inputTokens + outputTokens
             if (used > 0) usageStore.addTokens(used)
-            val requestCost = selectedProviderForRequest?.let {
+            val requestCost = effectiveProvider?.let {
                 UsagePolicy.estimateCostUsd(inputTokens, outputTokens, it.inputPricePerMillion, it.outputPricePerMillion)
             } ?: 0.0
             if (requestCost > 0.0) usageStore.addCost(requestCost)
             if (used > 0 || requestCost > 0.0) {
-                val modelLabel = (selectedProviderForRequest?.name ?: "Провайдер") + " · " +
-                    selectedModelForRequest.ifBlank { selectedProviderForRequest?.modelId.orEmpty() }
+                val modelLabel = (effectiveProvider?.name ?: "Провайдер") + " · " +
+                    effectiveModel.ifBlank { effectiveProvider?.modelId.orEmpty() }
                 usageStore.addBreakdown(modelLabel, used, requestCost)
             }
             val limitNow = appSettingsStore.read().dailyTokenLimit
@@ -703,7 +777,7 @@ fun ChatScreen(
                 result.stopped -> "Генерация остановлена"
                 !result.success -> (result.message.ifBlank { "Ошибка запроса" }) + ". Можно повторить кнопкой «Повторить» под сообщением."
                 result.message != "OK" -> result.message
-                else -> null
+                else -> autoSwitchNote
             }
             status = listOfNotNull(baseStatus, usageNote, budgetNote).joinToString(" · ").ifBlank { null }
             isSending = false

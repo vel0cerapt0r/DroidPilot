@@ -51,6 +51,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember(context) { ProviderStore(context) }
     val providers = remember(store) {
+        KeylessProviders.sync(store)
         mutableStateListOf<ProviderConfig>().apply { addAll(store.listProviders()) }
     }
     val scope = rememberCoroutineScope()
@@ -81,6 +82,8 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
     var defaultProviderId by remember { mutableStateOf(store.defaultProviderId()) }
     var status by remember { mutableStateOf<String?>(null) }
     var isTesting by remember { mutableStateOf(false) }
+    var isCheckingKeyless by remember { mutableStateOf(false) }
+    var keylessReport by remember { mutableStateOf<String?>(null) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var backupPassword by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<String?>(null) }
@@ -130,14 +133,17 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                 runCatching {
                     val key = apiKey.trim().takeIf { it.isNotBlank() }
                         ?: providerId?.let(store::readApiKey)
-                        ?: error("Укажите API-ключ")
+                    val keyless = providerId?.let { KeylessProviderCatalog.isKeyless(it) } == true ||
+                        KeylessProviderCatalog.idForBaseUrl(baseUrl) != null
+                    if (key.isNullOrBlank() && !keyless) error("Укажите API-ключ")
                     val temporary = ProviderConfig(
                         name = name.ifBlank { "Provider" },
                         baseUrl = baseUrl.trim(),
                         modelId = modelId.trim().ifBlank { "pending-model" },
-                        apiFormat = apiFormat
+                        apiFormat = apiFormat,
+                        id = providerId ?: KeylessProviderCatalog.idForBaseUrl(baseUrl) ?: "draft-provider"
                     )
-                    ProviderModelDiscovery.fetch(temporary, key)
+                    ProviderModelDiscovery.fetch(temporary, key.orEmpty())
                 }
             }
             isLoadingModels = false
@@ -215,6 +221,60 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             label = { Text("Название провайдера") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Бесплатные провайдеры без ключа", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Встроенные OpenAI-compatible провайдеры: работают без API-ключа и регистрации. " +
+                        "Если модель не отвечает, приложение само переключится на рабочую модель или другой бесплатный провайдер.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                KeylessProviderCatalog.specs.forEach { spec ->
+                    Text(
+                        "${spec.name}: ${spec.models.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        isCheckingKeyless = true
+                        keylessReport = "Проверяю бесплатные модели…"
+                        scope.launch {
+                            val results = withContext(Dispatchers.IO) {
+                                runCatching { KeylessProviders.checkAll(KeylessHealthStore(context), store.listProviders()) }
+                                    .getOrElse { error -> listOf(KeylessProbeResult(ProviderConfig("", "", "", ""), "", false, error.message ?: "Ошибка проверки")) }
+                            }
+                            isCheckingKeyless = false
+                            KeylessProviders.sync(store)
+                            providers.clear()
+                            providers.addAll(store.listProviders())
+                            val working = results.filter { it.success }
+                            if (defaultProviderId == null && working.isNotEmpty()) {
+                                store.setDefaultProvider(working.first().provider.id)
+                                defaultProviderId = working.first().provider.id
+                                selectedId = working.first().provider.id
+                            }
+                            keylessReport = if (working.isEmpty()) {
+                                "Ни одна бесплатная модель не ответила. Попробуйте позже."
+                            } else {
+                                "Рабочие модели: " + working.joinToString("; ") { "${it.provider.name} · ${it.modelId}" }
+                            }
+                        }
+                        // The coroutine above updates the state when it finishes.
+                    },
+                    enabled = !isCheckingKeyless,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isCheckingKeyless) CircularProgressIndicator(modifier = Modifier.height(16.dp), strokeWidth = 2.dp)
+                    else Text("Проверить и выбрать рабочую модель")
+                }
+                keylessReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
         Column {
             Text("Формат API", style = MaterialTheme.typography.labelMedium)
             TextButton(onClick = { formatMenuExpanded = true }) {
@@ -576,10 +636,10 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
                                     val key = store.readApiKey(provider.id)
-                                    if (key.isNullOrBlank()) {
+                                    if (key.isNullOrBlank() && !provider.keyless) {
                                         ProviderConnectionResult(false, null, "Для провайдера не найден API-ключ")
                                     } else {
-                                        ProviderConnectionTester.test(provider.baseUrl, key, provider.apiFormat)
+                                        ProviderConnectionTester.test(provider.baseUrl, key.orEmpty(), provider.apiFormat, provider.keyless)
                                     }
                                 }.getOrElse {
                                     ProviderConnectionResult(false, null, "Не удалось прочитать сохранённый ключ")
@@ -604,7 +664,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
         }
         Text(
-            "Проверка использует endpoint /models. У некоторых провайдеров список моделей может быть недоступен.",
+            "Проверка соединения использует endpoint /models. Кнопка выше проверяет бесплатные модели реальным запросом в чат.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

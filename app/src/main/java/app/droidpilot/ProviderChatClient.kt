@@ -44,9 +44,10 @@ object ProviderChatClient {
         reasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
         onTextDelta: ((String) -> Unit)? = null,
         onTextReset: (() -> Unit)? = null,
-        streamControl: ChatStreamControl? = null
+        streamControl: ChatStreamControl? = null,
+        keyless: Boolean = false
     ): ChatApiResult {
-        if (apiKey.isBlank()) return ChatApiResult(false, message = "Не задан API-ключ")
+        if (apiKey.isBlank() && !keyless) return ChatApiResult(false, message = "Не задан API-ключ")
         if (modelId.isBlank()) return ChatApiResult(false, message = "Не выбрана модель")
         val streaming = onTextDelta != null
 
@@ -69,7 +70,7 @@ object ProviderChatClient {
             val toolChoice = if (pythonRequested && round == 0 && !retriedWithAutomaticChoice) "required" else "auto"
             fun request(choice: String): HttpResult = post(
                 baseUrl, modelId, apiKey, conversation, tools, apiFormat, activeReasoningLevel, choice,
-                streaming, onTextDelta, streamControl
+                streaming, onTextDelta, streamControl, keyless
             )
             var response = request(toolChoice)
             if (!response.success && shouldRetryWithoutReasoning(response.status, response.body, activeReasoningLevel)) {
@@ -243,14 +244,15 @@ object ProviderChatClient {
         toolChoice: String,
         streaming: Boolean,
         onTextDelta: ((String) -> Unit)?,
-        streamControl: ChatStreamControl?
+        streamControl: ChatStreamControl?,
+        keyless: Boolean
     ): HttpResult {
         var attempt = 0
         while (true) {
             if (streamControl?.cancelled == true) return HttpResult(false, message = "Генерация остановлена", cancelled = true)
             val result = postOnce(
                 baseUrl, modelId, apiKey, messages, tools, apiFormat, reasoningLevel, toolChoice,
-                streaming, onTextDelta, streamControl
+                streaming, onTextDelta, streamControl, keyless
             )
             if (result.success || result.cancelled || !result.retryable || attempt >= MAX_ATTEMPTS - 1) return result
             attempt++
@@ -273,7 +275,8 @@ object ProviderChatClient {
         toolChoice: String,
         streaming: Boolean,
         onTextDelta: ((String) -> Unit)?,
-        streamControl: ChatStreamControl?
+        streamControl: ChatStreamControl?,
+        keyless: Boolean
     ): HttpResult {
         val anthropic = apiFormat == ProviderApiFormat.ANTHROPIC
         val openAiParser = ChatCompletionStreamParser()
@@ -292,7 +295,7 @@ object ProviderChatClient {
                 if (anthropic) {
                     setRequestProperty("x-api-key", apiKey)
                     setRequestProperty("anthropic-version", "2023-06-01")
-                } else {
+                } else if (apiKey.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")

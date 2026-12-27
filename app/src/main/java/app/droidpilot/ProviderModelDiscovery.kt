@@ -17,7 +17,7 @@ object ProviderModelDiscovery {
 
     /** Blocking call. Run from Dispatchers.IO. */
     fun fetch(config: ProviderConfig, apiKey: String): List<String> {
-        require(apiKey.isNotBlank()) { "Не указан API-ключ" }
+        require(apiKey.isNotBlank() || config.keyless) { "Не указан API-ключ" }
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(config.baseUrl.trimEnd('/') + "/models").openConnection() as HttpURLConnection).apply {
@@ -27,7 +27,7 @@ object ProviderModelDiscovery {
                 if (config.apiFormat == ProviderApiFormat.ANTHROPIC) {
                     setRequestProperty("x-api-key", apiKey)
                     setRequestProperty("anthropic-version", "2023-06-01")
-                } else {
+                } else if (apiKey.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
                 setRequestProperty("Accept", "application/json")
