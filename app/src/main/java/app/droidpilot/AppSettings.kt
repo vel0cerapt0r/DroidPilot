@@ -38,7 +38,9 @@ data class AppSettings(
     val dailyTokenLimit: Int = 0,
     val dailyCostLimitUsd: Double = 0.0,
     val theme: AppTheme = AppTheme.DARK,
-    val activeProjectId: String? = null
+    val activeProjectId: String? = null,
+    val keylessCheckIntervalHours: Int = 24,
+    val keylessProbeTimeoutSeconds: Int = 20
 )
 
 object WorkspacePolicy {
@@ -61,7 +63,9 @@ class AppSettingsStore(context: Context) {
             dailyTokenLimit = prefs.getInt("daily_token_limit", 0).coerceAtLeast(0),
             dailyCostLimitUsd = prefs.getFloat("daily_cost_limit_usd", 0f).toDouble().takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
             theme = AppTheme.fromStored(prefs.getString("theme", null)),
-            activeProjectId = prefs.getString("active_project_id", null)?.takeIf { it.isNotBlank() }
+            activeProjectId = prefs.getString("active_project_id", null)?.takeIf { it.isNotBlank() },
+            keylessCheckIntervalHours = prefs.getInt("keyless_check_interval_hours", 24).coerceIn(1, 168),
+            keylessProbeTimeoutSeconds = prefs.getInt("keyless_probe_timeout_seconds", 20).coerceIn(5, 120)
         )
     }
 
@@ -88,5 +92,13 @@ class AppSettingsStore(context: Context) {
 
     fun setActiveProjectId(projectId: String?) {
         prefs.edit().putString("active_project_id", projectId?.takeIf { it.isNotBlank() }).apply()
+    }
+
+    fun setKeylessCheckIntervalHours(hours: Int) {
+        prefs.edit().putInt("keyless_check_interval_hours", hours.coerceIn(1, 168)).apply()
+    }
+
+    fun setKeylessProbeTimeoutSeconds(seconds: Int) {
+        prefs.edit().putInt("keyless_probe_timeout_seconds", seconds.coerceIn(5, 120)).apply()
     }
 }

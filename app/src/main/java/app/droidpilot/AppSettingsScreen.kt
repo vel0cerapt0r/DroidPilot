@@ -237,6 +237,27 @@ fun AppSettingsScreen(modifier: Modifier = Modifier, onThemeChanged: (AppTheme) 
 
         Card {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Проверка бесплатных моделей", style = MaterialTheme.typography.titleLarge)
+                Text("Интервал фоновой проверки (часы) и таймаут пробы (секунды).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = settings.keylessCheckIntervalHours.toString(),
+                    onValueChange = { v -> v.toIntOrNull()?.let { settingsStore.setKeylessCheckIntervalHours(it); settings = settingsStore.read() } },
+                    label = { Text("Интервал проверки, ч (1–168)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = settings.keylessProbeTimeoutSeconds.toString(),
+                    onValueChange = { v -> v.toIntOrNull()?.let { settingsStore.setKeylessProbeTimeoutSeconds(it); settings = settingsStore.read() } },
+                    label = { Text("Таймаут пробы, с (5–120)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        Card {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Расход токенов", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Сегодня израсходовано примерно $todayTokens токенов" +

@@ -9,7 +9,12 @@ import com.google.gson.JsonParser
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Why a keyless model did not answer. MODEL means the model itself is bad, not the network. */
 enum class KeylessFailure { NONE, MODEL, TEMPORARY, NETWORK }
@@ -21,7 +26,8 @@ data class KeylessProbeResult(
     val message: String,
     val durationMs: Long = 0L,
     val failure: KeylessFailure = if (success) KeylessFailure.NONE else KeylessFailure.TEMPORARY,
-    val httpStatus: Int = 0
+    val httpStatus: Int = 0,
+    val toolCallSupported: Boolean = false
 )
 
 data class KeylessProbeVerdict(
@@ -92,21 +98,25 @@ data class KeylessModelStatus(
     val providerName: String,
     val modelId: String,
     val state: KeylessModelState,
-    val latencyMs: Long? = null
+    val latencyMs: Long? = null,
+    val supportsTools: Boolean? = null
 )
 
 /** Pure rules for the daily check and the model status shown in the chat. */
 object KeylessModelReport {
     const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     const val METERED_RECHECK_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000L
+    const val DISCOVERED_TTL_MS = 30 * 24 * 60 * 60 * 1000L
+    const val RELIABILITY_WINDOW = 7
 
     /**
      * True when the last check is missing, older than a day, or in the future (clock change).
      * On a metered connection the check waits up to three days.
+     * intervalMs overrides the daily interval (for configurable intervals).
      */
-    fun isDue(lastCheckAt: Long?, now: Long, unmetered: Boolean = true): Boolean {
+    fun isDue(lastCheckAt: Long?, now: Long, unmetered: Boolean = true, intervalMs: Long = CHECK_INTERVAL_MS): Boolean {
         if (lastCheckAt == null || lastCheckAt <= 0L || now < lastCheckAt) return true
-        val interval = if (unmetered) CHECK_INTERVAL_MS else METERED_RECHECK_INTERVAL_MS
+        val interval = if (unmetered) intervalMs else METERED_RECHECK_INTERVAL_MS
         return now - lastCheckAt >= interval
     }
 
@@ -115,7 +125,8 @@ object KeylessModelReport {
         workingModelIds: Map<String, Set<String>>,
         failedModelIds: Map<String, Set<String>>,
         downProviderIds: Set<String> = emptySet(),
-        latencies: Map<String, Map<String, Long>> = emptyMap()
+        latencies: Map<String, Map<String, Long>> = emptyMap(),
+        toolSupport: Map<String, Map<String, Boolean>> = emptyMap()
     ): List<KeylessModelStatus> = providers.filter { it.keyless }.flatMap { provider ->
         val failed = failedModelIds[provider.id].orEmpty()
         val working = workingModelIds[provider.id].orEmpty()
@@ -126,7 +137,11 @@ object KeylessModelReport {
                 model in working -> KeylessModelState.WORKING
                 else -> KeylessModelState.UNKNOWN
             }
-            KeylessModelStatus(provider.id, provider.name, model, state, latencies[provider.id]?.get(model))
+            KeylessModelStatus(
+                provider.id, provider.name, model, state,
+                latencies[provider.id]?.get(model),
+                toolSupport[provider.id]?.get(model)
+            )
         }
     }
 
@@ -145,6 +160,13 @@ object KeylessModelReport {
         val seconds = ms / 1000.0
         return if (seconds < 10.0) String.format(java.util.Locale.US, "%.1f с", seconds)
         else String.format(java.util.Locale.US, "%.0f с", seconds)
+    }
+
+    fun median(values: List<Long>): Long {
+        if (values.isEmpty()) return 0L
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 0) (sorted[mid - 1] + sorted[mid]) / 2 else sorted[mid]
     }
 
     fun ago(lastCheckAt: Long?, now: Long): String {
@@ -191,7 +213,8 @@ object KeylessModelReport {
         val unknown = statuses.filter { it.state == KeylessModelState.UNKNOWN }
         if (working.isNotEmpty()) add("Работают: " + working.joinToString("; ") { item ->
             val speed = formatSpeed(item.latencyMs)
-            label(item) + if (speed.isBlank()) "" else " ($speed)"
+            val tools = if (item.supportsTools == true) " (tools)" else ""
+            label(item) + if (speed.isBlank()) tools else " ($speed)$tools"
         })
         if (disabled.isNotEmpty()) add("Отключены: " + disabled.joinToString("; ") { label(it) })
         if (down.isNotEmpty()) add("Не отвечают: " + down.map { it.providerName }.distinct().joinToString("; "))
@@ -212,7 +235,7 @@ object KeylessModelReport {
 
 /** Checks that a keyless model really answers a chat request. Blocking: run on Dispatchers.IO. */
 object KeylessModelHealth {
-    fun probe(provider: ProviderConfig, modelId: String): KeylessProbeResult {
+    fun probe(provider: ProviderConfig, modelId: String, connectTimeoutMs: Int = 8_000, readTimeoutMs: Int = 20_000): KeylessProbeResult {
         var connection: HttpURLConnection? = null
         val started = System.nanoTime()
         fun elapsed(): Long = (System.nanoTime() - started) / 1_000_000L
@@ -220,7 +243,7 @@ object KeylessModelHealth {
             val payload = JsonObject().apply {
                 addProperty("model", modelId)
                 addProperty("stream", false)
-                addProperty("max_tokens", 64)
+                addProperty("max_tokens", 128)
                 add("messages", JsonArray().apply {
                     add(JsonObject().apply {
                         addProperty("role", "user")
@@ -230,8 +253,8 @@ object KeylessModelHealth {
             }.toString()
             connection = (URL(provider.baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 8_000
-                readTimeout = 20_000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
@@ -247,6 +270,63 @@ object KeylessModelHealth {
         } finally {
             connection?.disconnect()
         }
+    }
+
+    /** Checks whether the model supports tool calling. Blocking: run on Dispatchers.IO. */
+    fun probeTools(provider: ProviderConfig, modelId: String, connectTimeoutMs: Int = 8_000, readTimeoutMs: Int = 20_000): Boolean {
+        var connection: HttpURLConnection? = null
+        return try {
+            val tool = JsonObject().apply {
+                addProperty("type", "function")
+                add("function", JsonObject().apply {
+                    addProperty("name", "ping")
+                    addProperty("description", "ping")
+                    add("parameters", JsonObject().apply { addProperty("type", "object") })
+                })
+            }
+            val payload = JsonObject().apply {
+                addProperty("model", modelId)
+                addProperty("stream", false)
+                addProperty("max_tokens", 64)
+                add("tools", JsonArray().apply { add(tool) })
+                add("messages", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("role", "user")
+                        addProperty("content", "Call the ping tool.")
+                    })
+                })
+            }.toString()
+            connection = (URL(provider.baseUrl.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            if (status !in 200..299) return false
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return false
+            val choice = root.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject
+            val msg = choice?.getAsJsonObject("message")
+            val toolCalls = msg?.getAsJsonArray("tool_calls")
+            !toolCalls.isNullOrEmpty()
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    fun adaptiveTimeouts(healthStore: KeylessHealthStore, providerId: String, modelId: String, baseSeconds: Int = 20): Pair<Int, Int> {
+        val baseMs = (baseSeconds.coerceIn(5, 120)) * 1000
+        val samples = healthStore.latencySamples(providerId, modelId)
+        val med = if (samples.isEmpty()) null else KeylessModelReport.median(samples)
+        val ct = if (med == null) (baseMs / 2).coerceAtLeast(3_000) else (med * 1.5).toInt().coerceIn(3_000, baseMs)
+        val rt = if (med == null) baseMs else (med * 3 + 5_000).toInt().coerceIn(10_000, (baseMs * 2).coerceAtMost(90_000))
+        return ct to rt
     }
 }
 
@@ -303,10 +383,6 @@ class KeylessHealthStore(context: Context) {
     private fun transientAt(providerId: String, modelId: String): Long? =
         preferences.getLong("cooldown_${providerId}_$modelId", 0L).takeIf { it > 0L }
 
-    /**
-     * Models to try last: models marked disabled by a check, models with a recent
-     * cooldown after a chat failure, and models with a recent temporary failure.
-     */
     fun failedModels(providers: List<ProviderConfig>, now: Long = System.currentTimeMillis()): Map<String, Set<String>> =
         providers.associate { provider ->
             provider.id to provider.modelIds
@@ -318,7 +394,6 @@ class KeylessHealthStore(context: Context) {
                 .toSet()
         }
 
-    /** Models whose last check failed for the model itself (shown as disabled). */
     fun failedModelIds(providers: List<ProviderConfig>): Map<String, Set<String>> =
         providers.associate { provider ->
             provider.id to provider.modelIds
@@ -344,16 +419,27 @@ class KeylessHealthStore(context: Context) {
         preferences.edit().putBoolean("down_$providerId", false).apply()
     }
 
+    // Latency samples (median over recent runs)
+    fun latencySamples(providerId: String, modelId: String): List<Long> {
+        val raw = preferences.getString("latency_${providerId}_$modelId", null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").mapNotNull { it.trim().toLongOrNull() }.filter { it > 0L }
+    }
+
     fun latencies(providers: List<ProviderConfig>): Map<String, Map<String, Long>> =
         providers.filter { it.keyless }.associate { provider ->
             provider.id to provider.modelIds.mapNotNull { model ->
-                val ms = preferences.getLong("latency_${provider.id}_$model", 0L)
-                if (ms > 0L) model to ms else null
+                val samples = latencySamples(provider.id, model)
+                if (samples.isNotEmpty()) model to KeylessModelReport.median(samples) else null
             }.toMap()
         }
 
-    fun putLatency(providerId: String, modelId: String, ms: Long) {
-        if (ms > 0L) preferences.edit().putLong("latency_${providerId}_$modelId", ms).apply()
+    fun putLatency(providerId: String, modelId: String, ms: Long) = putLatencySample(providerId, modelId, ms)
+
+    fun putLatencySample(providerId: String, modelId: String, ms: Long) {
+        if (ms <= 0L) return
+        val updated = (latencySamples(providerId, modelId) + ms).takeLast(10)
+        preferences.edit().putString("latency_${providerId}_$modelId", updated.joinToString(",")).apply()
     }
 
     fun statuses(providers: List<ProviderConfig>): List<KeylessModelStatus> =
@@ -362,8 +448,21 @@ class KeylessHealthStore(context: Context) {
             workingModelIds(providers),
             failedModelIds(providers),
             providerDownIds(providers),
-            latencies(providers)
+            latencies(providers),
+            toolSupport(providers)
         )
+
+    fun toolSupport(providers: List<ProviderConfig>): Map<String, Map<String, Boolean>> =
+        providers.filter { it.keyless }.associate { provider ->
+            provider.id to provider.modelIds.mapNotNull { model ->
+                val v = preferences.getString("tools_${provider.id}_$model", null)
+                if (v != null) model to (v == "1") else null
+            }.toMap()
+        }
+
+    fun putToolSupport(providerId: String, modelId: String, supported: Boolean) {
+        preferences.edit().putString("tools_${providerId}_$modelId", if (supported) "1" else "0").apply()
+    }
 
     fun lastCheckAt(): Long? =
         preferences.getLong("last_check_at", 0L).takeIf { it > 0L }
@@ -398,13 +497,49 @@ class KeylessHealthStore(context: Context) {
             .apply()
     }
 
-    fun readDiscovered(providerId: String): List<String> =
-        preferences.getString("discovered_$providerId", "").orEmpty()
+    /** Manual override: force a model to working. */
+    fun markWorkingManual(providerId: String, modelId: String) {
+        markHealthy(providerId, modelId)
+        preferences.edit().putString("working_$providerId", modelId).apply()
+    }
+
+    /** Manual override: force a model to disabled. */
+    fun markDisabledManual(providerId: String, modelId: String) {
+        markFailed(providerId, modelId)
+    }
+
+    // Discovered models with TTL
+    fun readDiscovered(providerId: String): List<String> {
+        val ts = preferences.getLong("discovered_ts_$providerId", 0L)
+        if (ts > 0L && System.currentTimeMillis() - ts > KeylessModelReport.DISCOVERED_TTL_MS) {
+            preferences.edit().remove("discovered_$providerId").remove("discovered_ts_$providerId").apply()
+            return emptyList()
+        }
+        return preferences.getString("discovered_$providerId", "").orEmpty()
             .split(",").map(String::trim).filter(String::isNotEmpty)
+    }
 
     fun addDiscovered(providerId: String, models: List<String>) {
         val merged = ProviderModelPolicy.normalizeModelIds(readDiscovered(providerId) + models).takeLast(10)
-        preferences.edit().putString("discovered_$providerId", merged.joinToString(",")).apply()
+        preferences.edit()
+            .putString("discovered_$providerId", merged.joinToString(","))
+            .putLong("discovered_ts_$providerId", System.currentTimeMillis())
+            .apply()
+    }
+
+    // Reliability history (last 7 checks)
+    fun recordReliability(providerId: String, modelId: String, success: Boolean) {
+        val key = "rel_${providerId}_$modelId"
+        val prev = preferences.getString(key, "").orEmpty()
+        val updated = (prev + if (success) "S" else "F").takeLast(KeylessModelReport.RELIABILITY_WINDOW)
+        preferences.edit().putString(key, updated).apply()
+    }
+
+    fun reliability(providerId: String, modelId: String): Float? {
+        val raw = preferences.getString("rel_${providerId}_$modelId", "").orEmpty()
+        if (raw.isBlank()) return null
+        val s = raw.count { it == 'S' }
+        return s.toFloat() / raw.length.toFloat()
     }
 
     fun readCatalog(providerId: String): List<String> =
@@ -416,19 +551,47 @@ class KeylessHealthStore(context: Context) {
             .putString("catalog_$providerId", ProviderModelPolicy.normalizeModelIds(models).joinToString(","))
             .apply()
     }
+
+    /** Remove stale per-model keys for models no longer in the catalog. */
+    fun cleanup(providerId: String, validModelIds: List<String>) {
+        val valid = validModelIds.toSet()
+        val prefixes = listOf("ok_", "failed_", "cooldown_", "latency_", "tools_", "rel_")
+        val editor = preferences.edit()
+        preferences.all.keys.forEach { key ->
+            val model = extractModelFromKey(key, providerId) ?: return@forEach
+            if (model !in valid && prefixes.any { key.startsWith(it + providerId + "_") }) {
+                editor.remove(key)
+            }
+        }
+        // discovered cleanup handled by TTL; leave as is
+        editor.apply()
+    }
+
+    private fun extractModelFromKey(key: String, providerId: String): String? {
+        for (prefix in listOf("ok_", "failed_", "cooldown_", "latency_", "tools_", "rel_")) {
+            val p = prefix + providerId + "_"
+            if (key.startsWith(p)) return key.removePrefix(p)
+        }
+        return null
+    }
 }
+
+fun medianLong(values: List<Long>): Long = KeylessModelReport.median(values)
 
 data class KeylessProviderPlan(
     val providerId: String,
     val workingModelIds: List<String>,
     val failedModelIds: List<String>,
     val down: Boolean,
-    val latencies: Map<String, Long> = emptyMap()
+    val latencies: Map<String, Long> = emptyMap(),
+    val toolCallSupported: Map<String, Boolean> = emptyMap()
 )
 
 /** Pure rules that turn probe results into per-provider outcomes. */
 object KeylessCheck {
     const val MAX_NEW_DISCOVERED_MODELS = 3
+    const val RETRY_COUNT = 2
+    const val MAX_CONCURRENCY_PER_PROVIDER = 2
 
     /** Built-in keyless providers in catalog order, plus catalog providers that are not in the store yet. */
     fun checkedProviders(providers: List<ProviderConfig>): List<ProviderConfig> {
@@ -464,7 +627,8 @@ object KeylessCheck {
                 workingModelIds = working.map { it.modelId },
                 failedModelIds = failed.map { it.modelId },
                 down = down,
-                latencies = working.associate { it.modelId to it.durationMs }
+                latencies = working.associate { it.modelId to it.durationMs },
+                toolCallSupported = working.associate { it.modelId to it.toolCallSupported }
             )
         }
     }
@@ -485,10 +649,6 @@ object KeylessCheck {
 
 /** Pure rules for merging built-in model lists with old, discovered and user-added models. */
 object KeylessCatalogMerge {
-    /**
-     * Models removed from the built-in catalog are dropped. Discovered models and
-     * models the user added stay.
-     */
     fun merge(
         baseModels: List<String>,
         oldModels: List<String>,
@@ -507,17 +667,14 @@ object KeylessCatalogMerge {
 
 data class KeylessCheckSummary(
     val results: List<KeylessProbeResult>,
-    val plans: List<KeylessProviderPlan>
+    val plans: List<KeylessProviderPlan>,
+    val newlyWorking: List<String> = emptyList()
 )
 
 /** Store side of the built-in keyless providers. */
 object KeylessProviders {
     private const val PROBE_THREADS = 4
 
-    /**
-     * Adds missing keyless providers and refreshes their URLs and model lists.
-     * The user's enabled flag and chosen model are kept when they still exist in the built-in list.
-     */
     fun sync(store: ProviderStore, catalogStore: KeylessHealthStore? = null) {
         val existing = store.listProviders().associateBy { it.id }
         KeylessProviderCatalog.configs().forEach { base ->
@@ -545,32 +702,44 @@ object KeylessProviders {
                 )
             }
             catalogStore?.writeCatalog(base.id, base.modelIds)
+            catalogStore?.cleanup(base.id, mergedModels)
             if (old != merged) store.saveProvider(merged, null)
         }
     }
 
-    /**
-     * Checks every model of every keyless provider in parallel. Each model is marked
-     * working or disabled, the fastest working model becomes preferred, and providers
-     * that do not answer at all are marked down. Blocking: run on Dispatchers.IO.
-     */
     fun checkAll(
         healthStore: KeylessHealthStore,
         providers: List<ProviderConfig>,
-        probe: (ProviderConfig, String) -> KeylessProbeResult = KeylessModelHealth::probe,
+        probe: (ProviderConfig, String) -> KeylessProbeResult = { p, m ->
+            val (ct, rt) = KeylessModelHealth.adaptiveTimeouts(healthStore, p.id, m, probeBaseTimeoutSeconds)
+            val r = KeylessModelHealth.probe(p, m, ct, rt)
+            if (r.success) r.copy(toolCallSupported = KeylessModelHealth.probeTools(p, m, ct, rt)) else r
+        },
         fetchModels: (ProviderConfig) -> List<String> = { provider -> ProviderModelDiscovery.fetch(provider, "") },
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        retries: Int = KeylessCheck.RETRY_COUNT,
+        probeBaseTimeoutSeconds: Int = 20,
+        maxConcurrencyPerProvider: Int = KeylessCheck.MAX_CONCURRENCY_PER_PROVIDER,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        isCancelled: () -> Boolean = { false },
+        onNewWorkingModels: (List<String>) -> Unit = {}
     ): KeylessCheckSummary {
         val checked = KeylessCheck.checkedProviders(providers)
+        val semaphores = checked.associate { it.id to Semaphore(maxConcurrencyPerProvider) }
         val executor = Executors.newFixedThreadPool(PROBE_THREADS)
+        val previousWorking = healthStore.workingModelIds(checked)
         var results = emptyList<KeylessProbeResult>()
         var plans = emptyList<KeylessProviderPlan>()
+        var newlyWorking = emptyList<String>()
         try {
             // Ask each provider for its model list in parallel and keep new free models.
             val discoveryFutures = checked.map { provider ->
-                executor.submit(Callable { runCatching { fetchModels(provider) }.getOrDefault(emptyList<String>()) })
+                executor.submit(Callable {
+                    runCatching { fetchModels(provider) }.getOrDefault(emptyList<String>())
+                })
             }
             val discoveredByProvider = checked.mapIndexed { index, provider ->
+                if (isCancelled()) return@mapIndexed provider.id to emptyList<String>()
                 val fetched = runCatching { discoveryFutures[index].get() }.getOrDefault(emptyList<String>())
                 val fresh = KeylessCheck.newDiscoveredModels(fetched, provider.modelIds)
                 if (fresh.isNotEmpty()) healthStore.addDiscovered(provider.id, fresh)
@@ -585,22 +754,64 @@ object KeylessProviders {
                     )
                 )
             }
-            // Probe every model in parallel; keep the original order for the report.
+            // Probe every model in parallel with per-provider concurrency limit and retry.
             val pairs = targets.flatMap { provider -> provider.modelIds.map { modelId -> provider to modelId } }
-            val probeFutures = pairs.map { (provider, modelId) -> executor.submit(Callable { probe(provider, modelId) }) }
-            results = probeFutures.mapIndexed { index, future ->
-                runCatching { future.get() }.getOrElse { error ->
-                    val (provider, modelId) = pairs[index]
+            val total = pairs.size
+            val completed = AtomicInteger(0)
+            val futures = pairs.map { (provider, modelId) ->
+                executor.submit(Callable {
+                    if (isCancelled()) {
+                        return@Callable KeylessProbeResult(provider, modelId, false, "Отменено", failure = KeylessFailure.TEMPORARY)
+                    }
+                    val sem = semaphores[provider.id]
+                    if (sem != null) sem.acquire()
+                    try {
+                        var last = probe(provider, modelId)
+                        var attempt = 0
+                        while (!last.success && (last.failure == KeylessFailure.TEMPORARY || last.failure == KeylessFailure.NETWORK)
+                            && attempt < retries && !isCancelled()) {
+                            attempt++
+                            try { Thread.sleep(500L * (attempt + 1)) } catch (_: InterruptedException) { }
+                            last = probe(provider, modelId)
+                        }
+                        last
+                    } finally {
+                        if (sem != null) sem.release()
+                    }
+                })
+            }
+            val collected = mutableListOf<KeylessProbeResult>()
+            for (future in futures) {
+                if (isCancelled()) {
+                    executor.shutdownNow()
+                    break
+                }
+                val r = runCatching { future.get() }.getOrElse { error ->
+                    val idx = futures.indexOf(future)
+                    val (provider, modelId) = pairs[idx]
                     KeylessProbeResult(provider, modelId, false, error.message ?: "Ошибка проверки", failure = KeylessFailure.NETWORK)
                 }
+                collected.add(r)
+                val c = completed.incrementAndGet()
+                onProgress(c, total)
             }
+            results = collected
             plans = KeylessCheck.plan(targets, results)
+            // Record reliability + tool support
+            results.forEach { r ->
+                healthStore.recordReliability(r.provider.id, r.modelId, r.success)
+                healthStore.putToolSupport(r.provider.id, r.modelId, r.toolCallSupported)
+            }
+            newlyWorking = plans.flatMap { plan ->
+                plan.workingModelIds.filter { model -> model !in previousWorking.getOrDefault(plan.providerId, emptySet()) }
+            }
             plans.forEach { applyPlan(healthStore, it) }
+            if (newlyWorking.isNotEmpty()) onNewWorkingModels(newlyWorking)
         } finally {
             executor.shutdownNow()
         }
         healthStore.markChecked(now)
-        return KeylessCheckSummary(results, plans)
+        return KeylessCheckSummary(results, plans, newlyWorking)
     }
 
     private fun applyPlan(healthStore: KeylessHealthStore, plan: KeylessProviderPlan) {
@@ -613,8 +824,9 @@ object KeylessProviders {
         if (preferred != null) healthStore.markWorking(plan.providerId, preferred)
         else healthStore.clearPreferred(plan.providerId)
         plan.workingModelIds.drop(1).forEach { healthStore.markHealthy(plan.providerId, it) }
-        plan.latencies.forEach { (modelId, ms) -> healthStore.putLatency(plan.providerId, modelId, ms) }
+        plan.latencies.forEach { (modelId, ms) -> healthStore.putLatencySample(plan.providerId, modelId, ms) }
         plan.failedModelIds.forEach { healthStore.markFailed(plan.providerId, it) }
+        plan.toolCallSupported.forEach { (modelId, supported) -> healthStore.putToolSupport(plan.providerId, modelId, supported) }
     }
 
     /**
@@ -625,10 +837,12 @@ object KeylessProviders {
         healthStore: KeylessHealthStore,
         providers: List<ProviderConfig>,
         now: Long = System.currentTimeMillis(),
-        unmetered: Boolean = true
+        unmetered: Boolean = true,
+        intervalMs: Long = KeylessModelReport.CHECK_INTERVAL_MS
     ): Boolean {
-        if (!KeylessModelReport.isDue(healthStore.lastCheckAt(), now, unmetered)) return false
+        if (!KeylessModelReport.isDue(healthStore.lastCheckAt(), now, unmetered, intervalMs)) return false
         checkAll(healthStore, providers, now = now)
         return true
     }
+}
 }

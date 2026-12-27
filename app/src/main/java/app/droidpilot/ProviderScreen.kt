@@ -252,7 +252,7 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                             val summary = withContext(Dispatchers.IO) {
                                 runCatching {
                                     KeylessProviders.sync(store, healthStore)
-                                    val result = KeylessProviders.checkAll(healthStore, store.listProviders())
+                                    val result = KeylessProviders.checkAll(healthStore, store.listProviders(), probeBaseTimeoutSeconds = AppSettingsStore(context).read().keylessProbeTimeoutSeconds)
                                     KeylessProviders.sync(store, healthStore)
                                     result
                                 }.getOrNull()
@@ -283,6 +283,21 @@ fun ProviderScreen(modifier: Modifier = Modifier) {
                     else Text("Проверить и выбрать рабочую модель")
                 }
                 keylessReport?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                // Manual status management for keyless models.
+                val ks = healthStore.statuses(store.listProviders())
+                if (ks.isNotEmpty()) {
+                    Text("Статусы моделей", style = MaterialTheme.typography.labelMedium)
+                    ks.forEach { st ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("${st.providerName.substringBefore(" (")} · ${st.modelId} — ${KeylessModelReport.stateLabel(st.state)}", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                if (st.state == KeylessModelState.WORKING) healthStore.markDisabledManual(st.providerId, st.modelId)
+                                else healthStore.markWorkingManual(st.providerId, st.modelId)
+                                keylessReport = KeylessModelReport.report(healthStore.statuses(store.listProviders()))
+                            }) { Text(if (st.state == KeylessModelState.WORKING) "Отключить" else "Включить") }
+                        }
+                    }
+                }
             }
         }
         Column {
