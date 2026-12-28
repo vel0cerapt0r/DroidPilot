@@ -108,16 +108,22 @@ object ProviderChatClient {
                 else ChatCompletionCodec.parseAssistantTurn(response.body.orEmpty())
             }
                 .getOrElse { return ChatApiResult(false, message = "Провайдер вернул неподдерживаемый ответ", generatedFiles = generatedFiles.toList(), toolResults = visibleToolResults.toList()) }
+            // Some models print a JSON envelope like {"tool":"web.search","arguments":{...}}
+            // instead of structured tool_calls. Accept it only for registered tools.
+            val plainTextJsonCall = if (parsedTurn.toolCalls.isEmpty() && mcpProtocol != null) {
+                PlainTextJsonToolCallParser.parse(parsedTurn.content, mcpProtocol::hasTool)
+            } else null
             // Some models print a tool-call envelope instead of returning structured tool_calls.
             // Normalize only the exact Python markup we support, and only if that tool is registered.
             val plainTextPythonCall = if (
-                parsedTurn.toolCalls.isEmpty() && mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
+                parsedTurn.toolCalls.isEmpty() && plainTextJsonCall == null &&
+                mcpProtocol?.hasTool(SandboxMcpTools.TOOL_NAME) == true
             ) {
                 PlainTextPythonToolCallParser.parse(parsedTurn.content)
             } else null
             // Keep the existing narrowly scoped PDF compatibility path.
             val plainTextPdfCall = if (
-                parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null &&
+                parsedTurn.toolCalls.isEmpty() && plainTextJsonCall == null && plainTextPythonCall == null &&
                 mcpProtocol?.hasTool(PdfDocumentMcpTools.TOOL_NAME) == true
             ) {
                 PlainTextPdfToolCallParser.parse(parsedTurn.content)
@@ -134,7 +140,7 @@ object ProviderChatClient {
                     toolResults = visibleToolResults.toList()
                 )
             }
-            if (pythonRequested && round == 0 && parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null) {
+            if (pythonRequested && round == 0 && parsedTurn.toolCalls.isEmpty() && plainTextPythonCall == null && plainTextJsonCall == null) {
                 return ChatApiResult(
                     false,
                     message = "Модель не вызвала python.execute. Код не запускался; попробуйте повторить запрос или выбрать модель с поддержкой инструментов.",
@@ -143,7 +149,7 @@ object ProviderChatClient {
                     pythonExecutions = pythonExecutions.toList()
                 )
             }
-            val normalizedCall = plainTextPythonCall ?: plainTextPdfCall
+            val normalizedCall = plainTextJsonCall ?: plainTextPythonCall ?: plainTextPdfCall
             val turn = if (normalizedCall != null) {
                 parsedTurn.copy(content = null, toolCalls = listOf(normalizedCall))
             } else parsedTurn
